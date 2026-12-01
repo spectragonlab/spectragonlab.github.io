@@ -1143,12 +1143,11 @@ ${missed.length ? `<h3>Questions ${esc(nameOf(x.code))} gets wrong</h3><ol class
 <p class="small">Reading time counts only while the page is open and the student is active (scrolling, clicking or typing in the last 90 seconds). It shows effort, not understanding: use the quiz scores for that.</p>`;
       }
       function drawCodes() {
-        return `<p>Give each student one code. They enter it once on each device they use. Names stay in this browser only: the server stores codes, never names.</p>
+        return `<p>Codes appear here once the student has used the site. Type a name next to each code. Names stay in this browser only: the server stores codes, never names.</p>
 <div class="dash-scroll"><table class="dtable"><thead><tr><th>Code</th><th>Name (only on this computer)</th><th></th></tr></thead><tbody>
-${codes.map(c => `<tr><td><code>${esc(c.code)}</code></td><td><input class="dash-name" data-code="${esc(c.code)}" value="${esc(names[c.code] || "")}" placeholder="Student name"></td><td><button class="btn ghost dash-del" data-code="${esc(c.code)}">Delete code and data</button></td></tr>`).join("") || `<tr><td colspan="3">No codes yet.</td></tr>`}
+${codes.map(c => `<tr><td><code>${esc(c.code)}</code></td><td><input class="dash-name" data-code="${esc(c.code)}" value="${esc(names[c.code] || "")}" placeholder="Student name"></td><td><button class="btn ghost dash-del" data-code="${esc(c.code)}">Delete data</button></td></tr>`).join("") || `<tr><td colspan="3">No student has used the site yet.</td></tr>`}
 </tbody></table></div>
-<form class="dash-new"><strong>Create codes:</strong> <label>Class <select><option>g11</option><option>g12</option></select></label> <label>How many <input type="number" min="1" max="30" value="2" style="width:4em"></label> <button class="btn">Create</button></form>
-<p class="small">Codes look like <code>g11-k7p4</code>. Deleting a code removes all of that student's data from the server.</p>`;
+<p class="small">Codes that can sign in are set in <code>build/codes.txt</code>. To add or remove a student, change that list and rebuild the site. "Delete data" removes all of that student's progress from the server.</p>`;
       }
       function draw() {
         main.querySelectorAll(".dash-tabs [data-tab]").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
@@ -1159,14 +1158,6 @@ ${codes.map(c => `<tr><td><code>${esc(c.code)}</code></td><td><input class="dash
           if (!confirm(`Delete ${nameOf(b.dataset.code)} (${b.dataset.code}) and all their progress data? This cannot be undone.`)) return;
           await api("/api/t/codes?code=" + encodeURIComponent(b.dataset.code), { method: "DELETE" }); delete names[b.dataset.code]; set("mt-names", JSON.stringify(names)); load();
         });
-        const f = $(".dash-new");
-        if (f) f.onsubmit = async e => {
-          e.preventDefault();
-          const cls = f.querySelector("select").value, n = Math.min(30, Math.max(1, +f.querySelector("input").value || 1));
-          const abc = "abcdefghjkmnpqrstuvwxyz23456789", rnd = () => Array.from(crypto.getRandomValues(new Uint8Array(4)), v => abc[v % abc.length]).join("");
-          await api("/api/t/codes", { method: "POST", body: JSON.stringify({ codes: Array.from({ length: n }, () => cls + "-" + rnd()) }) });
-          load();
-        };
       }
       async function load() {
         $(".dash-upd").textContent = "Loading…";
@@ -1193,23 +1184,25 @@ ${codes.map(c => `<tr><td><code>${esc(c.code)}</code></td><td><input class="dash
   /* ==========================================================
      PROGRESS TRACKING (optional)
      Turned on when content/tracking.js sets an endpoint.
-     Each student enters a code (no names). The site records:
+     Students sign in with their own code (see build/gate.js),
+     so every event is linked to that code (never a name):
        read  – active seconds and scroll depth on each page
        q     – each quiz answer (right / wrong)
        c     – each flashcard rating and the card's new level
+     Codes starting "t-" (teacher) are not tracked.
      Events are queued in this browser and sent in batches.
      ========================================================== */
   const TRK = (() => {
     const C = window.MT_TRACK || {};
-    const on = !!(C.endpoint && C.key);
-    const ls = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) { } } };
-    let code = ls.get("mt-code");
-    let queue = []; try { queue = JSON.parse(ls.get("mt-track-q") || "[]"); } catch (e) { }
-    let busy = false, cur = null, lastAct = Date.now(), invalid = false;
+    const code = String(window.MT_STUDENT || "");
+    const on = !!(C.endpoint && C.key && code && !code.startsWith("t-"));
+    const ls = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { } } };
+    let queue = []; try { queue = JSON.parse(ls.get("mt-track-q") || "[]").filter(e => e.u === code); } catch (e) { }
+    let busy = false, cur = null, lastAct = Date.now();
     const save = () => ls.set("mt-track-q", JSON.stringify(queue.slice(-1000)));
-    const push = e => { if (!on || !code) return; e.ts = Date.now(); queue.push(e); save(); if (queue.length >= 25) flush(); };
+    const push = e => { if (!on) return; e.ts = Date.now(); e.u = code; queue.push(e); save(); if (queue.length >= 25) flush(); };
     async function flush(beacon) {
-      if (!on || !code || busy || !queue.length) return;
+      if (!on || busy || !queue.length) return;
       const n = Math.min(queue.length, 200), body = JSON.stringify({ key: C.key, code, events: queue.slice(0, n) });
       const url = C.endpoint + "/api/events";
       if (beacon && navigator.sendBeacon) { if (navigator.sendBeacon(url, new Blob([body], { type: "text/plain" }))) { queue = queue.slice(n); save(); } return; }
@@ -1217,7 +1210,6 @@ ${codes.map(c => `<tr><td><code>${esc(c.code)}</code></td><td><input class="dash
       try {
         const r = await fetch(url, { method: "POST", headers: { "Content-Type": "text/plain" }, body, keepalive: body.length < 60000 });
         if (r.ok) { queue = queue.slice(n); save(); }
-        else if (r.status === 403) { invalid = true; ls.set("mt-code", null); code = null; banner(); }
       } catch (e) { /* offline: keep the queue and try later */ }
       busy = false;
     }
@@ -1229,48 +1221,21 @@ ${codes.map(c => `<tr><td><code>${esc(c.code)}</code></td><td><input class="dash
       setInterval(() => flush(), 30000);
       document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") { endRead(); flush(true); } });
       addEventListener("pagehide", () => { endRead(); flush(true); });
+      flush();
     }
     function page(path) {
       endRead(); cur = null;
       const p = path.replace(/^\//, "");
       if (on && /^(topic|history|genre|exam)\/[\w-]+$/.test(p)) { cur = { p, secs: 0, depth: 0 }; setTimeout(() => { if (cur) cur.depth = Math.max(cur.depth, depth()); }, 800); }
-      banner(p);
     }
-    async function check(c) {
-      try {
-        const r = await fetch(C.endpoint + "/api/check", { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ key: C.key, code: c }) });
-        return (await r.json()).ok ? "ok" : "bad";
-      } catch (e) { return "offline"; }
-    }
-    // Banner asking for the student code (shown until a code is saved)
-    function banner(p) {
-      const old = document.getElementById("trk-banner"); if (old) old.remove();
-      if (!on || code || (p || location.hash.slice(2)) === "teacher") return;
-      const b = document.createElement("div"); b.id = "trk-banner"; b.className = "trk-banner";
-      b.innerHTML = `<div class="wrap"><form class="trk-form"><label for="trk-code"><strong>${invalid ? "Your student code was not recognised." : "Enter your student code"}</strong> so your teacher can see your progress.</label>
-<input id="trk-code" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="e.g. g11-k7p4" maxlength="24"><button class="btn">Save</button>
-<span class="trk-msg small"></span></form>
-<p class="small trk-what">This site then records which pages you open, how long you read them, and your quiz and flashcard answers. Only your code is stored, not your name.</p></div>`;
-      main.parentNode.insertBefore(b, main);
-      b.querySelector("form").onsubmit = async e => {
-        e.preventDefault();
-        const c = b.querySelector("input").value.trim().toLowerCase(), msg = b.querySelector(".trk-msg");
-        if (!/^[a-z0-9-]{3,24}$/.test(c)) { msg.textContent = "Check the code and try again."; return; }
-        msg.textContent = "Checking…";
-        const res = await check(c);
-        if (res === "bad") { msg.textContent = "That code is not on the list. Check it with your teacher."; return; }
-        code = c; invalid = false; ls.set("mt-code", c); b.remove(); footer(); flush();
-      };
-    }
-    function footer() {
-      const f = document.querySelector(".foot-inner") || document.querySelector(".foot"); if (!f || !on) return;
-      let s = document.getElementById("trk-foot");
-      if (!s) { s = document.createElement("p"); s.id = "trk-foot"; s.className = "small"; f.appendChild(s); }
-      s.innerHTML = code ? `Student code: <strong>${esc(code)}</strong> · <a href="#" id="trk-change">Change</a>` : "";
-      const a = document.getElementById("trk-change");
-      if (a) a.onclick = e => { e.preventDefault(); flush(); ls.set("mt-code", null); code = null; footer(); banner(); };
-    }
-    if (on) footer();
+    // Footer: who is signed in, and a sign-out link
+    (function footer() {
+      const f = document.querySelector(".foot-inner") || document.querySelector(".foot"); if (!f || !code) return;
+      const s = document.createElement("p"); s.className = "small";
+      s.innerHTML = `Signed in as <strong>${esc(code)}</strong> · <a href="#" id="signout">Sign out</a>`;
+      f.appendChild(s);
+      s.querySelector("#signout").onclick = e => { e.preventDefault(); endRead(); flush(true); if (window.MT_SIGNOUT) window.MT_SIGNOUT(); };
+    })();
     return {
       on, page, flush,
       quiz: (p, id, ok) => push({ t: "q", p, i: id, ok: ok ? 1 : 0 }),

@@ -320,8 +320,8 @@ html.locked .top, html.locked main, html.locked .foot, html.locked .skip { displ
 .gate-brand small { display: block; font-size: .74rem; color: var(--ink-3); letter-spacing: .04em; text-transform: uppercase; }
 .gate-card label { font-weight: 600; font-size: .95rem; }
 .gate-card label [lang=zh] { font-weight: 400; color: var(--ink-3); margin-left: 4px; }
-.gate-card input[type=password] { font: inherit; font-size: 16px; padding: 12px 14px; border: 1.5px solid var(--line-2); border-radius: 8px; }
-.gate-card input[type=password]:focus { outline: none; border-color: var(--accent); }
+.gate-card input[type=password], .gate-card input[type=text] { font: inherit; font-size: 16px; padding: 12px 14px; border: 1.5px solid var(--line-2); border-radius: 8px; }
+.gate-card input[type=password]:focus, .gate-card input[type=text]:focus { outline: none; border-color: var(--accent); }
 .gate-card .gate-rem { font-weight: 400; font-size: .88rem; display: flex; align-items: center; gap: 8px; color: var(--ink-2); }
 .gate-card .gate-rem input { width: 18px; height: 18px; accent-color: var(--accent); }
 .gate-card .btn { padding: 12px; font-size: 1rem; }
