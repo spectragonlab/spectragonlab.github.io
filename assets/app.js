@@ -159,7 +159,9 @@ ${crumbs([["#/", "Home"], ["#/topics", "Topics"], [null, `${g.id}. ${g.title}`]]
     const secs = [];
     const add = (key, title, body) => { if (body) secs.push({ key, title, body }); };
 
-    add("learn", "Learn", t.learn && t.learn.map(s => `<div class="sub" id="learn-${s.id}"><h3>${esc(s.title)}</h3>${s.html}</div>`).join(""));
+    const ex = (window.EXAMPLES || {})[base.slice(2)] || {};
+    const songBox = list => list && list.length ? `<div class="songs"><div class="songs-h">Example songs <span>find them on your music app</span></div><ul>${list.map(([title, artist, year, note]) => `<li><span class="st">${esc(title)}</span> <span class="sa">${esc(artist)}${year ? ` · ${esc(year)}` : ""}</span>${note ? `<span class="sn">${esc(note)}</span>` : ""}</li>`).join("")}</ul></div>` : "";
+    add("learn", "Learn", t.learn && t.learn.map(s => `<div class="sub" id="learn-${s.id}"><h3>${esc(s.title)}</h3>${s.html}${songBox(ex[s.id])}</div>`).join(""));
     add("logic", "In Logic", t.logic && t.logic.length && t.logic.map(l => `
 <div class="logic"><h3>${esc(l.title)}</h3><ol>${l.steps.map(s => `<li>${s}</li>`).join("")}</ol>${l.note ? `<p class="note">${l.note}</p>` : ""}</div>`).join(""));
     add("listen", "Listen", t.tracks && t.tracks.length && `<p class="small">Find these recordings on your own music app. Listen with good headphones.</p><div class="listen-grid">${t.tracks.map(a => `
