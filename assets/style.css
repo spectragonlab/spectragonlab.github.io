@@ -372,3 +372,39 @@ a.pill:hover { background: var(--accent-soft); color: var(--ink); }
 .songs .st { font-weight: 600; }
 .songs .sa { color: var(--ink-3); font-size: .88rem; }
 .songs .sn { display: block; font-size: .9rem; margin-top: 2px; }
+
+/* Practice: quizzes and flashcards */
+.pr-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 18px 0; }
+.pr-mode { font: inherit; text-align: left; padding: 14px 16px; border: 2px solid var(--line-2); border-radius: var(--radius); background: var(--card); cursor: pointer; color: var(--ink); display: flex; flex-direction: column; gap: 4px; }
+.pr-mode span { font-size: .88rem; color: var(--ink-3); }
+.pr-mode.on { border-color: var(--accent); background: var(--accent-soft); }
+.pr-panel { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 20px; }
+.pr-quick { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.chip { font: inherit; font-size: .85rem; padding: 5px 12px; border-radius: 99px; border: 1px solid var(--line-2); background: var(--paper); cursor: pointer; color: var(--ink); }
+.chip:hover { border-color: var(--accent); }
+.pr-group { border-top: 1px solid var(--line); padding: 8px 0; }
+.pr-group summary { font-weight: 700; cursor: pointer; padding: 4px 0; }
+.pr-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 4px 16px; margin-top: 6px; }
+.pr-item { display: grid; grid-template-columns: auto 1fr; gap: 0 8px; align-items: start; padding: 5px 0; cursor: pointer; }
+.pr-item input { margin-top: 4px; }
+.pr-item small { grid-column: 2; color: var(--ink-3); font-size: .78rem; }
+.pr-opts { display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: center; border-top: 1px solid var(--line); padding-top: 12px; margin-top: 6px; }
+.pr-opts select { font: inherit; padding: 3px 6px; }
+.pr-msg { color: var(--bad); min-height: 1em; }
+.pr-from { color: var(--ink-3); display: block; margin-bottom: 4px; }
+.pr-review li { margin: 8px 0; }
+.flash { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 220px; padding: 24px; font: inherit; color: var(--ink); background: #fff; border: 2px solid var(--line-2); border-radius: var(--radius); cursor: pointer; text-align: center; }
+.flash .face { font-size: 1.6rem; font-weight: 700; line-height: 1.25; }
+.flash .face.back { font-size: 1.15rem; font-weight: 500; }
+.flash.flipped { border-color: var(--blue); background: var(--blue-soft); cursor: default; }
+.flash .hint { color: var(--ink-3); }
+.btn.good { background: var(--good); }
+.btn.bad { background: var(--bad); }
+.pr-judge .btn { flex: 1; padding: 12px; }
+.pr-boxes { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin: 12px 0; text-align: center; }
+.pr-boxes div { background: var(--paper); border-radius: 8px; padding: 8px 4px; }
+.pr-boxes strong { display: block; font-size: 1.4rem; }
+.pr-boxes span { font-size: .75rem; color: var(--ink-3); }
+@media (max-width: 600px) { .pr-modes { grid-template-columns: 1fr; } .pr-boxes { grid-template-columns: repeat(3, 1fr); } }
+
+[hidden] { display: none !important; }

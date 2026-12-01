@@ -33,7 +33,9 @@
     [/^\/genre\/([\w-]+)$/, m => genrePage(m[1])],
     [/^\/exam$/, examIndex],
     [/^\/exam\/([\w-]+)$/, m => examPage(m[1])],
-    [/^\/glossary$/, glossary]
+    [/^\/glossary$/, glossary],
+    [/^\/practice$/, () => practicePage(null)],
+    [/^\/practice\/((?:topic|history|genre)\/[\w-]+)$/, m => practicePage(m[1])]
   ];
 
   function router() {
@@ -72,6 +74,7 @@
   <div class="section-grid">
     <a class="tile" href="#/topics"><h3>Topic library</h3><p>${S.topics.length} topics: the studio, audio principles, creating & editing, processing & mixing.</p></a>
     <a class="tile" href="#/history"><h3>History & genres</h3><p>Five eras of recording technology and the genres you need for C3.</p></a>
+    <a class="tile" href="#/practice"><h3>Practice</h3><p>Quizzes and flashcards for every topic, with number questions for C4.</p></a>
     <a class="tile" href="#/exam"><h3>Exam & coursework skills</h3><p>Command words, exam technique, the Listening Log and coursework guides.</p></a>
     <a class="tile" href="#/glossary"><h3>Glossary</h3><p>Every key word on the site, with a short definition.</p></a>
   </div>
@@ -169,7 +172,7 @@ ${crumbs([["#/", "Home"], ["#/topics", "Topics"], [null, `${g.id}. ${g.title}`]]
     add("listen", "Listen", t.listen && t.listen.length && `<div class="listen-grid">${t.listen.map(a => `
 <div class="lcard"><h4>${esc(a.title)}</h4><p>${esc(a.what)}</p><p class="lf"><strong>Listen for:</strong> ${esc(a.listenFor)}</p>
 <audio controls preload="none" src="${esc(a.file)}" data-missing="1"></audio></div>`).join("")}</div>`);
-    add("check", "Check", t.quiz && `<div data-widget="quiz"></div>`);
+    add("check", "Check", t.quiz && `<div data-widget="quiz"></div><p class="small" style="margin-top:12px"><a href="#/practice/${base.slice(2)}">More practice: quiz and flashcards for this page →</a></p>`);
     add("words", "Key words", t.keywords && `<div data-widget="keywords"></div>`);
     add("exam", "In the exam", t.exam);
     add("year2", t.year2Title || "Year 2: going further", t.year2 && t.year2.map(s => `<div class="sub"><h3>${esc(s.title)}</h3>${s.html}</div>`).join(""));
@@ -372,7 +375,7 @@ ${crumbs([["#/", "Home"], ["#/history", "History & genres"], [null, meta.title]]
         return;
       }
       const q = order[i]; answered = false;
-      const opts = q.options.map((o, k) => ({ o, k }));
+      const opts = shuffle(q.options.map((o, k) => ({ o, k })));
       el.innerHTML = `<div class="quiz">
   <div class="quiz-top"><span>Question ${i + 1} of ${order.length}</span><span>Score: ${score}</span></div>
   <div class="quiz-bar"><i style="width:${i / order.length * 100}%"></i></div>
@@ -392,6 +395,239 @@ ${crumbs([["#/", "Home"], ["#/history", "History & genres"], [null, meta.title]]
       });
     };
     start();
+  }
+
+  /* ==========================================================
+     PRACTICE: quizzes and flashcards
+     The question bank is built from:
+       1. every page's quiz (questions) and key words (flashcards)
+       2. extra sets in content/practice/*.js (PRACTICE_SET({...}))
+       3. generators in those sets: functions that make a new
+          calculation question each time
+     Progress is kept in this browser only (localStorage).
+     ========================================================== */
+  const PR = window.PRACTICE || { sets: [] };
+  const STORE_KEY = "mt-practice-v1";
+  const shuffleArr = a => { a = a.slice(); for (let k = a.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [a[k], a[j]] = [a[j], a[k]]; } return a; };
+  const hashStr = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36); };
+  const loadStore = () => { try { return Object.assign({ q: {}, c: {} }, JSON.parse(localStorage.getItem(STORE_KEY) || "{}")); } catch (e) { return { q: {}, c: {} }; } };
+  const saveStore = st => { try { localStorage.setItem(STORE_KEY, JSON.stringify(st)); } catch (e) { /* storage unavailable: progress not kept */ } };
+
+  // Every page that can supply questions or cards
+  function practiceSources() {
+    const out = [];
+    const push = (key, title, group, data) => {
+      if (!data) return;
+      out.push({ key, title, group,
+        questions: (data.quiz || []).map(q => Object.assign({ id: hashStr(key + q.q) }, q)),
+        cards: (data.keywords || []).map(k => ({ id: hashStr(key + k.en), front: k.en, back: k.def })),
+        gens: [] });
+    };
+    S.topics.forEach(t => push("topic/" + t.id, `${t.num}. ${t.title}`, "Topics", T[t.id]));
+    histItems().forEach(e => push("history/" + e.id, e.title, "History", H[e.id]));
+    S.genres.forEach(g => push("genre/" + g.id, g.title, "Genres", GN[g.id]));
+    // Extra sets: attach to their page, or stand alone
+    (PR.sets || []).forEach(set => {
+      let src = out.find(o => o.key === set.page);
+      if (!src) { src = { key: "set/" + set.id, title: set.title, group: "Extra practice", questions: [], cards: [], gens: [] }; out.push(src); }
+      (set.questions || []).forEach(q => src.questions.push(Object.assign({ id: hashStr(src.key + q.q) }, q)));
+      (set.cards || []).forEach(c => src.cards.push({ id: hashStr(src.key + c.front), front: c.front, back: c.back }));
+      (set.generators || []).forEach(g => src.gens.push(Object.assign({ page: src.key }, g)));
+    });
+    return out;
+  }
+
+  function practicePage(preKey) {
+    const sources = practiceSources();
+    const groups = ["Topics", "History", "Genres", "Extra practice"];
+    const st = loadStore();
+    const nQ = sources.reduce((a, s) => a + s.questions.length, 0);
+    const nC = sources.reduce((a, s) => a + s.cards.length, 0);
+    const nG = sources.reduce((a, s) => a + s.gens.length, 0);
+    const pre = preKey ? [preKey] : null;
+    const html = `
+<div class="wrap narrow">
+  ${crumbs([["#/", "Home"], [null, "Practice"]])}
+  <h1>Practice</h1>
+  <p class="lead">Quiz yourself or learn the key words with flashcards. Choose the topics, then start. ${nQ} questions, ${nC} flashcards and ${nG} number-question generators so far.</p>
+  <div class="pr-modes" role="group" aria-label="Mode">
+    <button class="pr-mode on" data-mode="quiz"><strong>Quiz</strong><span>Multiple-choice questions with explanations</span></button>
+    <button class="pr-mode" data-mode="cards"><strong>Flashcards</strong><span>Key words: flip, then mark what you know</span></button>
+  </div>
+  <div class="pr-panel">
+    <div class="pr-quick">
+      <button class="chip" data-quick="all">Select all</button>
+      <button class="chip" data-quick="none">Clear</button>
+      <button class="chip" data-quick="g11">G11 topics</button>
+      <button class="chip" data-quick="g12">G12 topics</button>
+      <button class="chip" data-quick="mistakes">My mistakes</button>
+    </div>
+    ${groups.filter(g => sources.some(s => s.group === g)).map(g => `
+    <details class="pr-group" ${g === "Topics" || (pre && sources.find(s => s.key === preKey && s.group === g)) ? "open" : ""}>
+      <summary>${esc(g)}</summary>
+      <div class="pr-list">${sources.filter(s => s.group === g).map(s => `
+        <label class="pr-item"><input type="checkbox" value="${s.key}" ${pre ? (pre.includes(s.key) ? "checked" : "") : ""}>
+          <span>${esc(s.title)}</span><small>${s.questions.length + s.gens.length} Q · ${s.cards.length} cards</small></label>`).join("")}
+      </div>
+    </details>`).join("")}
+    <div class="pr-opts">
+      <label>How many? <select class="pr-n"><option>10</option><option selected>20</option><option>40</option><option value="999">All</option></select></label>
+      <label class="pr-gen-l"><input type="checkbox" class="pr-gen" checked> Include number questions</label>
+      <label class="pr-rev-l" hidden><input type="checkbox" class="pr-rev"> Show the meaning first</label>
+    </div>
+    <p class="pr-msg small"></p>
+    <button class="btn pr-start">Start</button>
+  </div>
+  <div class="pr-run"></div>
+  <p class="small">Your progress is saved in this browser on this device only.</p>
+</div>`;
+
+    const after = () => {
+      let mode = "quiz";
+      const $ = sel => main.querySelector(sel);
+      const boxes = () => [...main.querySelectorAll(".pr-item input")];
+      const chosen = () => boxes().filter(b => b.checked).map(b => b.value);
+      const setChecked = keys => boxes().forEach(b => { b.checked = keys.includes(b.value); });
+      main.querySelectorAll(".pr-mode").forEach(b => b.onclick = () => {
+        mode = b.dataset.mode;
+        main.querySelectorAll(".pr-mode").forEach(x => x.classList.toggle("on", x === b));
+        $(".pr-gen-l").hidden = mode !== "quiz"; $(".pr-rev-l").hidden = mode !== "cards";
+      });
+      const mapTopics = id => (S.courseMaps[id].units || []).flatMap(u => u.topics || []).map(t => "topic/" + t);
+      main.querySelectorAll("[data-quick]").forEach(b => b.onclick = () => {
+        const q = b.dataset.quick, $msg = $(".pr-msg"); $msg.textContent = "";
+        if (q === "all") setChecked(sources.map(s => s.key));
+        if (q === "none") setChecked([]);
+        if (q === "g11" || q === "g12") setChecked(mapTopics(q));
+        if (q === "mistakes") {
+          const keys = sources.filter(s => s.questions.some(x => { const r = loadStore().q[x.id]; return r && r[1] > 0 && r[2]; })).map(s => s.key);
+          setChecked(keys); mode = "quiz";
+          main.querySelectorAll(".pr-mode").forEach(x => x.classList.toggle("on", x.dataset.mode === "quiz"));
+          $msg.textContent = keys.length ? "Selected the topics where you have recent mistakes. Start a quiz to practise only those questions." : "No mistakes recorded yet. Take some quizzes first.";
+          $(".pr-start").dataset.mistakes = keys.length ? "1" : "";
+          return;
+        }
+        $(".pr-start").dataset.mistakes = "";
+      });
+      $(".pr-start").onclick = () => {
+        const keys = chosen(); const n = +$(".pr-n").value;
+        if (!keys.length) { $(".pr-msg").textContent = "Choose at least one topic first."; return; }
+        $(".pr-msg").textContent = "";
+        const picked = sources.filter(s => keys.includes(s.key));
+        $(".pr-panel").hidden = true; main.querySelector(".pr-modes").hidden = true;
+        window.scrollTo(0, 0);
+        const back = () => { $(".pr-panel").hidden = false; main.querySelector(".pr-modes").hidden = false; $(".pr-run").innerHTML = ""; };
+        if (mode === "quiz") {
+          const onlyMistakes = $(".pr-start").dataset.mistakes === "1";
+          const store = loadStore();
+          let pool = picked.flatMap(s => s.questions.map(q => Object.assign({ page: s.key, pageTitle: s.title }, q)));
+          if (onlyMistakes) pool = pool.filter(q => { const r = store.q[q.id]; return r && r[2]; });
+          let qs = shuffleArr(pool).slice(0, n);
+          const gens = $(".pr-gen").checked && !onlyMistakes ? picked.flatMap(s => s.gens.map(g => Object.assign({ pageTitle: s.title }, g))) : [];
+          if (gens.length) {
+            const nGen = Math.min(Math.max(2, Math.round(Math.min(n, 999) * 0.25)), n === 999 ? 10 : n);
+            for (let k = 0; k < nGen; k++) { const g = gens[k % gens.length]; try { const made = g.make(); qs.push(Object.assign({ id: "gen:" + g.id, page: g.page, pageTitle: g.pageTitle, generated: true, remake: g.make }, made)); } catch (e) { /* skip a broken generator */ } }
+            qs = shuffleArr(qs).slice(0, Math.max(n === 999 ? qs.length : n, 1));
+          }
+          if (!qs.length) { back(); $(".pr-msg").textContent = "No questions for that choice yet."; return; }
+          runQuiz($(".pr-run"), qs, back);
+        } else {
+          const cards = picked.flatMap(s => s.cards.map(c => Object.assign({ page: s.key, pageTitle: s.title }, c)));
+          if (!cards.length) { back(); $(".pr-msg").textContent = "No flashcards for that choice yet."; return; }
+          runCards($(".pr-run"), cards, n, $(".pr-rev").checked, back);
+        }
+      };
+    };
+    return { nav: "practice", html, after };
+  }
+
+  // Quiz runner: shuffles options, records results, reviews mistakes
+  function runQuiz(el, qs, back) {
+    let i = 0, score = 0; const missed = [];
+    const draw = () => {
+      if (i >= qs.length) {
+        const pct = Math.round(score / qs.length * 100);
+        const pages = [...new Map(missed.filter(m => m.page && !m.page.startsWith("set/")).map(m => [m.page, m.pageTitle])).entries()];
+        el.innerHTML = `<div class="quiz"><div class="score"><div class="big">${score}/${qs.length}</div><p>${pct >= 80 ? "Excellent work." : pct >= 50 ? "Good effort. Review the questions you missed below." : "Keep going: review the topics below, then try again."}</p></div>
+${missed.length ? `<h3>Review</h3><ol class="pr-review">${missed.map(m => `<li><strong>${esc(m.q)}</strong><br>Answer: ${esc(m.options[m.answer])}${m.explain ? `<br><span class="small">${esc(m.explain)}</span>` : ""}</li>`).join("")}</ol>` : ""}
+${pages.length ? `<p>Revise: ${pages.map(([k, t]) => `<a href="#/${k}">${esc(t)}</a>`).join(" · ")}</p>` : ""}
+<div class="actions"><button class="btn pr-again">Practise again</button><button class="btn ghost pr-back">Change topics</button></div></div>`;
+        el.querySelector(".pr-again").onclick = () => { i = 0; score = 0; missed.length = 0; qs.forEach(q => { if (q.generated && q.remake) Object.assign(q, q.remake()); }); qs = shuffleArr(qs); draw(); };
+        el.querySelector(".pr-back").onclick = back;
+        return;
+      }
+      const q = qs[i]; let answered = false;
+      const opts = shuffleArr(q.options.map((o, k) => ({ o, k })));
+      el.innerHTML = `<div class="quiz">
+  <div class="quiz-top"><span>Question ${i + 1} of ${qs.length}</span><span>Score: ${score}</span></div>
+  <div class="quiz-bar"><i style="width:${i / qs.length * 100}%"></i></div>
+  <div class="pr-from small">${esc(q.pageTitle || "")}${q.generated ? " · number question" : ""}</div>
+  <div class="q">${esc(q.q)}</div>
+  <div class="opts">${opts.map(x => `<button class="opt" data-k="${x.k}">${esc(x.o)}</button>`).join("")}</div>
+  <div class="fbz"></div>
+  <div class="actions"><button class="btn ghost pr-quit">Stop</button></div>
+</div>`;
+      el.querySelector(".pr-quit").onclick = () => { qs = qs.slice(0, i); draw(); };
+      el.querySelectorAll(".opt").forEach(b => b.onclick = () => {
+        if (answered) return; answered = true;
+        const ok = +b.dataset.k === q.answer;
+        if (ok) score++; else missed.push(q);
+        if (!q.generated) { const s2 = loadStore(); const r = s2.q[q.id] || [0, 0, 0]; if (ok) { r[0]++; r[2] = 0; } else { r[1]++; r[2] = 1; } s2.q[q.id] = r; saveStore(s2); }
+        el.querySelectorAll(".opt").forEach(x => { x.disabled = true; if (+x.dataset.k === q.answer) x.classList.add("right"); });
+        if (!ok) b.classList.add("wrong");
+        el.querySelector(".fbz").innerHTML = `<div class="fb ${ok ? "right" : "wrong"}"><strong>${ok ? "Correct." : "Not quite."}</strong> ${esc(q.explain || "")}</div>
+<div class="actions"><button class="btn pr-next">${i + 1 < qs.length ? "Next question" : "See your score"}</button></div>`;
+        el.querySelector(".pr-next").onclick = () => { i++; draw(); };
+      });
+    };
+    draw();
+  }
+
+  // Flashcards with Leitner boxes (1 = new/not yet ... 5 = known well)
+  function runCards(el, all, n, reverse, back) {
+    const store = loadStore();
+    const box = c => (store.c[c.id] || [1])[0];
+    // Lower boxes first; shuffle within each box
+    let deck = shuffleArr(all).sort((a, b) => box(a) - box(b)).slice(0, n);
+    let i = 0, known = 0, again = 0;
+    const summary = () => { const counts = [0, 0, 0, 0, 0]; all.forEach(c => counts[Math.min(box(c), 5) - 1]++); return counts; };
+    const draw = () => {
+      if (i >= deck.length) {
+        const c = summary();
+        el.innerHTML = `<div class="quiz"><div class="score"><div class="big">${known}/${deck.length}</div><p>cards you knew this round.</p></div>
+<div class="pr-boxes">${["New / not yet", "Learning", "Getting there", "Nearly", "Known"].map((l, k) => `<div><strong>${c[k]}</strong><span>${l}</span></div>`).join("")}</div>
+<p class="small">Cards you mark "Not yet" come back first next time. Cards move up a level each time you know them.</p>
+<div class="actions"><button class="btn pr-again">Another round</button><button class="btn ghost pr-back">Change topics</button></div></div>`;
+        el.querySelector(".pr-again").onclick = () => { deck = shuffleArr(all).sort((a, b) => box(a) - box(b)).slice(0, n); i = 0; known = 0; again = 0; draw(); };
+        el.querySelector(".pr-back").onclick = back;
+        return;
+      }
+      const c = deck[i];
+      const front = reverse ? c.back : c.front, rear = reverse ? c.front : c.back;
+      el.innerHTML = `<div class="quiz">
+  <div class="quiz-top"><span>Card ${i + 1} of ${deck.length}</span><span>Known: ${known} · Not yet: ${again}</span></div>
+  <div class="quiz-bar"><i style="width:${i / deck.length * 100}%"></i></div>
+  <button class="flash" aria-live="polite"><span class="pr-from small">${esc(c.pageTitle)} · level ${box(c)}</span><span class="face">${esc(front)}</span><span class="hint small">Tap to flip</span></button>
+  <div class="actions pr-judge" hidden><button class="btn bad pr-no">Not yet</button><button class="btn good pr-yes">Got it</button></div>
+  <div class="actions"><button class="btn ghost pr-quit">Stop</button></div>
+</div>`;
+      const card = el.querySelector(".flash");
+      card.onclick = () => {
+        card.classList.add("flipped");
+        card.innerHTML = `<span class="pr-from small">${esc(front)}</span><span class="face back">${esc(rear)}</span><a class="small" href="#/${c.page}">Open the topic page</a>`;
+        el.querySelector(".pr-judge").hidden = false;
+      };
+      const mark = ok => {
+        const s2 = loadStore(); const r = s2.c[c.id] || [1, 0];
+        r[0] = ok ? Math.min(r[0] + 1, 5) : 1; r[1] = Date.now(); s2.c[c.id] = r; saveStore(s2); store.c[c.id] = r;
+        if (ok) known++; else { again++; if (deck.length < 200) deck.push(c); }
+        i++; draw();
+      };
+      el.querySelector(".pr-yes").onclick = () => mark(true);
+      el.querySelector(".pr-no").onclick = () => mark(false);
+      el.querySelector(".pr-quit").onclick = () => { deck = deck.slice(0, i); draw(); };
+    };
+    draw();
   }
 
   /* ---------- Key words ---------- */
