@@ -38,6 +38,10 @@
     [/^\/practice\/((?:topic|history|genre)\/[\w-]+)$/, m => practicePage(m[1])],
     [/^\/teacher$/, teacherPage],
     [/^\/studio$/, studioPage],
+    [/^\/studio\/([\w-]+)$/, m => studioCatPage(m[1])],
+    [/^\/plugins$/, pluginsPage],
+    [/^\/plugins\/([\w-]+)$/, m => pluginCatPage(m[1])],
+    [/^\/plugin\/([\w-]+)$/, m => pluginPage(m[1])],
     [/^\/gear\/([\w-]+)$/, m => gearPage(m[1])],
     [/^\/mics$/, micLibrary],
     [/^\/mic\/([\w-]+)$/, m => micPage(m[1])]
@@ -1106,30 +1110,136 @@ ${bits.map((bt, i) => `<div><div style="font-size:.78rem;color:var(--ink-3);font
 
   const gearTitle = gr => (gr.maker && !/^e\.g\./.test(gr.maker) ? gr.maker + " " : "") + gr.name;
 
-  function signalChainSVG() {
-    const steps = [["Source", "Voice, instrument, amp", "#/gear/amps"], ["Mic or DI", "Changes sound or instrument level to mic level", "#/mics"], ["Cable", "Balanced XLR", "#/gear/cables"], ["Preamp", "Gain to line level; 48V; pad; HPF", "#/gear/scarlett-4i4"], ["Processing", "Optional: compressor, EQ", "#/gear/studio-channel"], ["A/D converter", "Analogue to digital", "#/topic/digital-audio"], ["DAW", "Record, edit, mix in Logic", "#/topic/studio-signal-flow"], ["D/A converter", "Digital to analogue", "#/topic/digital-audio"], ["Monitors and headphones", "Hear the result", "#/gear/yamaha-hs"]];
-    return `<ol class="chain">${steps.map(([t, d, h], i) => `<li><a href="${h}"><span class="chain-n">${i + 1}</span><strong>${t}</strong><span class="small">${d}</span></a></li>`).join("")}</ol>`;
+  function signalChain() {
+    const steps = [["Source", "#/gear/amps"], ["Mic or DI", "#/mics"], ["Cable", "#/gear/cables"], ["Preamp", "#/gear/scarlett-4i4"], ["Processing", "#/studio/processors"], ["A/D", "#/topic/digital-audio"], ["DAW", "#/topic/studio-signal-flow"], ["D/A", "#/topic/digital-audio"], ["Monitors", "#/studio/monitoring"]];
+    return `<ol class="chain-strip">${steps.map(([t, h]) => `<li><a href="${h}">${t}</a></li>`).join("")}</ol>`;
   }
+
+  /* Shared catalogue pieces (Studio and Plug-ins) */
+  function catTiles(cats, itemsFor, hrefFor) {
+    return `<div class="cat-tiles">${cats.map(c => { const items = itemsFor(c); return `<a class="cat-tile" href="${hrefFor(c)}"><span class="cat-count">${items.length}</span><strong>${esc(c.title)}</strong><span class="small">${esc(c.blurb)}</span><span class="cat-eg">${items.slice(0, 4).map(i => esc(i)).join(" · ")}${items.length > 4 ? " …" : ""}</span></a>`; }).join("")}</div>`;
+  }
+  function rowList(rows) {
+    return `<div class="row-list">${rows.map(r => `<a class="row-item" href="${r.href}" data-text="${esc(r.text.toLowerCase())}">${r.icon || ""}<span class="row-main"><strong>${esc(r.title)}</strong>${r.sub ? `<span class="row-sub">${esc(r.sub)}</span>` : ""}<span class="small">${esc(r.summary)}</span></span>${r.tags ? `<span class="row-tags">${r.tags}</span>` : ""}<span class="row-go" aria-hidden="true">›</span></a>`).join("")}</div>`;
+  }
+  function wireSearch(boxSel, resultSel, hideSel) {
+    const box = main.querySelector(boxSel), res = main.querySelector(resultSel), hide = main.querySelectorAll(hideSel);
+    if (!box) return;
+    box.oninput = () => {
+      const q = box.value.trim().toLowerCase(); let n = 0;
+      res.querySelectorAll(".row-item").forEach(r => { const ok = q && r.dataset.text.includes(q); r.hidden = !ok; if (ok) n++; });
+      res.hidden = !q; hide.forEach(h => h.hidden = !!q);
+      const none = res.querySelector(".none"); if (none) none.hidden = !q || n > 0;
+    };
+  }
+  const gearRow = gr => ({ href: "#/gear/" + gr.id, title: gearTitle(gr), summary: gr.summary, icon: `<span class="row-icon">${gearDrawing(gr.shape)}</span>`, text: [gr.name, gr.maker, gr.summary, gr.cat].join(" ") });
 
   function studioPage() {
     const G = window.GEAR || [], C = window.GEAR_CATS || [], M = window.MICS || [];
-    const card = gr => `<a class="mic-card" href="#/gear/${gr.id}">${gearPhoto(gr, "mic-thumb")}<div class="mic-card-body"><strong>${esc(gearTitle(gr))}</strong><span class="small">${esc(gr.summary)}</span></div></a>`;
+    const itemsFor = c => c.id === "mics" ? M.map(m => m.maker + " " + m.name) : G.filter(g => g.cat === c.id).map(gearTitle);
+    const rows = G.map(gearRow).concat(M.map(m => ({ href: "#/mic/" + m.id, title: m.maker + " " + m.name, summary: (window.MIC_LABELS.type[m.type] || "") + " microphone. " + (m.good || []).slice(0, 3).join(", "), icon: `<span class="row-icon">${micDrawing(m.shape)}</span>`, text: [m.maker, m.name, m.type, (m.good || []).join(" ")].join(" ") })));
     const html = `
 <div class="wrap">
   ${crumbs([["#/", "Home"], [null, "Studio"]])}
   <h1>Studio</h1>
-  <p class="lead">The equipment you will find in most studios: what each piece does, how to use it, and how it connects to the theory. Each page ends with a short practical task.</p>
-  <h2>The signal chain</h2>
-  <p>Every recording follows the same path. Click a step for more detail.</p>
-  ${signalChainSVG()}
-  <nav class="studio-jump">${C.map(c => `<a href="${c.href || "#/studio"}" ${c.href ? "" : `data-jump="cat-${c.id}"`} class="pill">${esc(c.title)}</a>`).join(" ")}</nav>
-  ${C.map(c => {
-    if (c.id === "mics") return `<section class="studio-cat" id="cat-mics"><h2>${esc(c.title)}</h2><p>${esc(c.blurb)}</p><p><a class="btn" href="#/mics">Open the microphone library (${M.length} mics) →</a></p></section>`;
-    const items = G.filter(gr => gr.cat === c.id); if (!items.length) return "";
-    return `<section class="studio-cat" id="cat-${c.id}"><h2>${esc(c.title)}</h2><p>${esc(c.blurb)}</p><div class="mic-grid">${items.map(card).join("")}</div></section>`;
-  }).join("")}
+  <p class="lead">The equipment you will find in most studios: what it does, how to use it, and how it links to the theory.</p>
+  <h2 class="small-h">The signal chain</h2>
+  ${signalChain()}
+  <input type="search" class="cat-search" placeholder="Search equipment, e.g. DI, compressor, SM57" aria-label="Search studio equipment">
+  <div class="search-results" hidden>${rowList(rows)}<p class="none small" hidden>Nothing matches. Try another word.</p></div>
+  <div class="browse">${catTiles(C, itemsFor, c => c.href || "#/studio/" + c.id)}</div>
+</div>`;
+    return { nav: "studio", html, after: () => wireSearch(".cat-search", ".search-results", ".browse") };
+  }
+
+  function studioCatPage(id) {
+    const G = window.GEAR || [], C = window.GEAR_CATS || [], c = C.find(x => x.id === id);
+    if (!c) return { html: notFound() };
+    if (c.href) { location.hash = c.href; return { html: "" }; }
+    const html = `
+<div class="wrap">
+  ${crumbs([["#/", "Home"], ["#/studio", "Studio"], [null, c.title]])}
+  <h1>${esc(c.title)}</h1>
+  <p class="lead">${esc(c.blurb)}</p>
+  ${rowList(G.filter(g => g.cat === id).map(gearRow))}
+  <nav class="cat-nav">${C.map(x => `<a class="pill${x.id === id ? " on" : ""}" href="${x.href || "#/studio/" + x.id}">${esc(x.title)}</a>`).join(" ")}</nav>
 </div>`;
     return { nav: "studio", html, after: () => wireTopic({}) };
+  }
+
+  /* ==========================================================
+     PLUG-INS  (#/plugins, #/plugins/:cat, #/plugin/:id)
+     Data: content/plugins/plugins.js
+     ========================================================== */
+  const PRICE_LABEL = { Logic: "Included in Logic", Free: "Free", "Free + paid": "Free (paid upgrade)", Paid: "Paid" };
+  const KIND_LABEL = { effect: "Effect", instrument: "Instrument", tool: "Tool" };
+  const plugTags = p => `<span class="pill ${p.price === "Logic" ? "" : p.price === "Paid" ? "cmp" : "ready"}">${PRICE_LABEL[p.price] || p.price}</span><span class="pill">${KIND_LABEL[p.kind] || p.kind}</span>`;
+  const plugTitle = p => p.maker === "Apple" ? p.name : p.name;
+  const plugRow = p => ({ href: "#/plugin/" + p.id, title: plugTitle(p), sub: p.maker === "Apple" ? "" : p.maker, summary: p.summary, tags: plugTags(p), text: [p.name, p.maker, p.summary, p.cat, p.kind, p.price].join(" ") });
+
+  function pluginsPage() {
+    const P = window.PLUGINS || [], C = window.PLUGIN_CATS || [], GR = window.PLUGIN_GROUPS || [];
+    const itemsFor = c => P.filter(p => p.cat === c.id).map(p => p.name);
+    const html = `
+<div class="wrap">
+  ${crumbs([["#/", "Home"], [null, "Plug-ins"]])}
+  <h1>Plug-ins</h1>
+  <p class="lead">Logic Pro's own effects and instruments, and popular third-party plug-ins: what each one does, its main controls, and a short task to try.</p>
+  <details class="callout install"><summary><strong>Installing third-party plug-ins on a Mac</strong></summary>
+    <ul>
+      <li>Logic only uses <strong>Audio Unit (AU)</strong> plug-ins. Make sure the installer includes the AU version.</li>
+      <li>Installers put AU plug-ins in <code>/Library/Audio/Plug-Ins/Components</code>. On school computers you may need a teacher or IT to install them.</li>
+      <li>Restart Logic. It checks new plug-ins on start-up. If one does not appear, open <strong>Logic Pro › Settings › Plug-in Manager</strong> and run a reset and rescan.</li>
+      <li>Effects appear under <strong>Audio Units</strong> in an insert slot; instruments under <strong>AU Instruments</strong>.</li>
+      <li>Some free plug-ins need an account with the maker. Only download from the maker's own website.</li>
+    </ul>
+  </details>
+  <input type="search" class="cat-search" placeholder="Search plug-ins, e.g. reverb, Serum, compressor, free" aria-label="Search plug-ins">
+  <div class="search-results" hidden>${rowList(P.map(plugRow))}<p class="none small" hidden>Nothing matches. Try another word.</p></div>
+  <div class="browse">${GR.map(g => `<h2>${esc(g.title)}</h2>${catTiles(C.filter(c => c.group === g.id), itemsFor, c => "#/plugins/" + c.id)}`).join("")}</div>
+</div>`;
+    return { nav: "plugins", html, after: () => wireSearch(".cat-search", ".search-results", ".browse") };
+  }
+
+  function pluginCatPage(id) {
+    const P = window.PLUGINS || [], C = window.PLUGIN_CATS || [], GR = window.PLUGIN_GROUPS || [], c = C.find(x => x.id === id);
+    if (!c) return { html: notFound() };
+    const g = GR.find(x => x.id === c.group) || { title: "" };
+    const html = `
+<div class="wrap">
+  ${crumbs([["#/", "Home"], ["#/plugins", "Plug-ins"], [null, c.title]])}
+  <p class="mic-maker">${esc(g.title)}</p>
+  <h1>${esc(c.title)}</h1>
+  <p class="lead">${esc(c.blurb)}</p>
+  ${rowList(P.filter(p => p.cat === id).map(plugRow))}
+  <nav class="cat-nav">${GR.map(gr => `<span class="small cat-nav-h">${esc(gr.title)}</span>${C.filter(x => x.group === gr.id).map(x => `<a class="pill${x.id === id ? " on" : ""}" href="#/plugins/${x.id}">${esc(x.title)}</a>`).join(" ")}`).join("")}</nav>
+</div>`;
+    return { nav: "plugins", html };
+  }
+
+  function pluginPage(id) {
+    const P = window.PLUGINS || [], C = window.PLUGIN_CATS || [], p = P.find(x => x.id === id);
+    if (!p) return { html: notFound() };
+    const c = C.find(x => x.id === p.cat) || { title: "" };
+    const same = P.filter(x => x.cat === p.cat), i = same.indexOf(p), prev = same[(i - 1 + same.length) % same.length], next = same[(i + 1) % same.length];
+    const html = `
+<div class="wrap narrow-wrap">
+  ${crumbs([["#/", "Home"], ["#/plugins", "Plug-ins"], ["#/plugins/" + c.id, c.title], [null, p.name]])}
+  <p class="mic-maker">${esc(p.maker === "Apple" ? "Logic Pro" : p.maker)}</p>
+  <h1>${esc(p.name)}</h1>
+  <p class="plug-tags">${plugTags(p)}</p>
+  <p class="lead">${esc(p.summary)}</p>
+  <h2>What it does</h2>
+  ${p.how}
+  ${p.controls && p.controls.length ? `<h2>Main controls</h2><div class="table-wrap"><table class="data"><thead><tr><th>Control</th><th>What it does</th></tr></thead><tbody>${p.controls.map(([k, v]) => `<tr><td><strong>${esc(k)}</strong></td><td>${esc(v)}</td></tr>`).join("")}</tbody></table></div>` : ""}
+  ${p.steps && p.steps.length ? `<div class="callout try"><strong>Try it</strong><ol>${p.steps.map(x => `<li>${esc(x)}</li>`).join("")}</ol><span class="small">Ask yourself: what did I change, what happened to the sound, and why?</span></div>` : ""}
+  ${p.listen ? `<div class="callout"><strong>Listen for:</strong> ${esc(p.listen)}</div>` : ""}
+  ${p.alt ? `<p><strong>In Logic instead:</strong> ${esc(p.alt)}</p>` : ""}
+  ${p.price !== "Logic" ? `<p class="small">Third-party plug-in: features, versions and prices change, so check the maker's website before installing.</p>` : ""}
+  ${p.concept && p.concept.length ? `<h2>See also</h2><p>${p.concept.map(([h, t]) => `<a class="pill" href="${h}">${esc(t)}</a>`).join(" ")}</p>` : ""}
+  ${same.length > 1 ? `<p class="mic-nav"><a href="#/plugin/${prev.id}">← ${esc(prev.name)}</a><a href="#/plugins/${c.id}">${esc(c.title)}</a><a href="#/plugin/${next.id}">${esc(next.name)} →</a></p>` : ""}
+</div>`;
+    return { nav: "plugins", html };
   }
 
   function gearPage(id) {
@@ -1140,7 +1250,7 @@ ${bits.map((bt, i) => `<div><div style="font-size:.78rem;color:var(--ink-3);font
     const list = (t, arr, cls = "") => arr && arr.length ? `<div class="callout ${cls}"><strong>${t}</strong><ul>${arr.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>` : "";
     const html = `
 <div class="wrap">
-  ${crumbs([["#/", "Home"], ["#/studio", "Studio"], [null, gearTitle(gr)]])}
+  ${crumbs([["#/", "Home"], ["#/studio", "Studio"], ["#/studio/" + gr.cat, cat.title], [null, gearTitle(gr)]])}
   <div class="mic-head">
     ${gearPhoto(gr, "mic-photo")}
     <div>
@@ -1158,7 +1268,7 @@ ${bits.map((bt, i) => `<div><div style="font-size:.78rem;color:var(--ink-3);font
   ${gr.try ? `<div class="callout try"><strong>Try it:</strong> ${esc(gr.try)} <span class="small">Ask yourself: what did I change, what happened to the sound, and why?</span></div>` : ""}
   ${gr.logic ? `<h2>In Logic Pro</h2><p>${esc(gr.logic)}</p>` : ""}
   ${gr.links && gr.links.length ? `<h2>See also</h2><p>${gr.links.map(([h, t]) => `<a class="pill" href="${h}">${esc(t)}</a>`).join(" ")}</p>` : ""}
-  ${same.length > 1 ? `<p class="mic-nav"><a href="#/gear/${prev.id}">← ${esc(gearTitle(prev))}</a><a href="#/studio">All studio equipment</a><a href="#/gear/${next.id}">${esc(gearTitle(next))} →</a></p>` : `<p class="mic-nav"><a href="#/studio">← All studio equipment</a></p>`}
+  ${same.length > 1 ? `<p class="mic-nav"><a href="#/gear/${prev.id}">← ${esc(gearTitle(prev))}</a><a href="#/studio/${gr.cat}">${esc(cat.title)}</a><a href="#/gear/${next.id}">${esc(gearTitle(next))} →</a></p>` : `<p class="mic-nav"><a href="#/studio">← Studio</a></p>`}
 </div>`;
     return { nav: "studio", html, after: () => wireTopic({}) };
   }
