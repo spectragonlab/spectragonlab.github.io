@@ -36,7 +36,9 @@
     [/^\/glossary$/, glossary],
     [/^\/practice$/, () => practicePage(null)],
     [/^\/practice\/((?:topic|history|genre)\/[\w-]+)$/, m => practicePage(m[1])],
-    [/^\/teacher$/, teacherPage]
+    [/^\/teacher$/, teacherPage],
+    [/^\/mics$/, micLibrary],
+    [/^\/mic\/([\w-]+)$/, m => micPage(m[1])]
   ];
 
   function router() {
@@ -1067,6 +1069,161 @@ ${bits.map((bt, i) => `<div><div style="font-size:.78rem;color:var(--ink-3);font
   }
 
 
+
+
+  /* ==========================================================
+     MICROPHONE LIBRARY  (#/mics and #/mic/:id)
+     Data: content/mics/mics.js (window.MICS, window.MIC_LABELS)
+     Graphs are drawn here as SVG:
+       polar patterns from the standard first-order formula
+       r = a + (1 − a)·cos θ, on a 25 dB scale;
+       frequency response as a smooth curve through the
+       simplified points in the data.
+     ========================================================== */
+  const ML = () => window.MIC_LABELS || { type: {}, pattern: {}, uses: {} };
+  const PATTERN_A = { omni: 1, subcardioid: 0.7, cardioid: 0.5, supercardioid: 0.37, hypercardioid: 0.25, figure8: 0 };
+
+  function polarSVG(pattern, size = 220) {
+    const c = size / 2, R = size / 2 - 22, range = 25;
+    const gain = th => {
+      if (pattern === "lobar") { const x = Math.cos(th); return x > 0 ? Math.pow(0.15 + 0.85 * x, 3) : 0.12 * Math.abs(x); }
+      if (pattern === "half-cardioid") return Math.abs(th) <= Math.PI / 2 || Math.abs(th) >= 3 * Math.PI / 2 ? 0.5 + 0.5 * Math.cos(th) : 0.001;
+      const a = PATTERN_A[pattern] ?? 0.5; return Math.abs(a + (1 - a) * Math.cos(th));
+    };
+    const rad = g => Math.max(0, 1 + 20 * Math.log10(Math.max(g, 1e-4)) / range) * R;
+    const pts = [];
+    for (let d = 0; d <= 360; d += 2) { const th = d * Math.PI / 180, r = rad(gain(th)); pts.push(`${(c + r * Math.sin(th)).toFixed(1)},${(c - r * Math.cos(th)).toFixed(1)}`); }
+    const rings = [0, 5, 10, 15, 20].map(db => { const r = (1 - db / range) * R; return `<circle cx="${c}" cy="${c}" r="${r.toFixed(1)}" class="pg-ring"/><text x="${c + 3}" y="${(c - r + 10).toFixed(1)}" class="pg-lab">${db ? "−" + db : "0 dB"}</text>`; }).join("");
+    const spokes = [0, 45, 90, 135, 180, 225, 270, 315].map(d => { const th = d * Math.PI / 180; return `<line x1="${c}" y1="${c}" x2="${(c + R * Math.sin(th)).toFixed(1)}" y2="${(c - R * Math.cos(th)).toFixed(1)}" class="pg-spoke"/>`; }).join("");
+    const angles = [[0, "0°"], [90, "90°"], [180, "180°"], [270, "270°"]].map(([d, t]) => { const th = d * Math.PI / 180, r = R + 12; return `<text x="${(c + r * Math.sin(th)).toFixed(1)}" y="${(c - r * Math.cos(th) + 4).toFixed(1)}" text-anchor="middle" class="pg-ang">${t}</text>`; }).join("");
+    return `<svg viewBox="0 0 ${size} ${size}" class="polar-svg" role="img" aria-label="${esc((ML().pattern[pattern] || pattern) + " polar pattern")}">${rings}${spokes}${angles}<polygon points="${pts.join(" ")}" class="pg-shape"/></svg>`;
+  }
+
+  function freqSVG(points, w = 560, h = 220) {
+    const L = 40, Rr = 12, T = 12, B = 28, fx = f => L + (Math.log10(f) - Math.log10(20)) / 3 * (w - L - Rr), lo = -20, hi = 10, fy = db => T + (hi - Math.max(lo, Math.min(hi, db))) / (hi - lo) * (h - T - B);
+    const grid = [50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000].map(f => `<line x1="${fx(f).toFixed(1)}" y1="${T}" x2="${fx(f).toFixed(1)}" y2="${h - B}" class="fg-v"/><text x="${fx(f).toFixed(1)}" y="${h - B + 14}" text-anchor="middle" class="fg-lab">${f >= 1000 ? f / 1000 + "k" : f}</text>`).join("");
+    const hgrid = [10, 5, 0, -5, -10, -15, -20].map(db => `<line x1="${L}" y1="${fy(db).toFixed(1)}" x2="${w - Rr}" y2="${fy(db).toFixed(1)}" class="${db === 0 ? "fg-zero" : "fg-h"}"/><text x="${L - 5}" y="${(fy(db) + 4).toFixed(1)}" text-anchor="end" class="fg-lab">${db > 0 ? "+" + db : db}</text>`).join("");
+    // Smooth curve: interpolate in log-frequency with a cosine blend between points
+    const P = points.slice().sort((a, b) => a[0] - b[0]), path = [];
+    for (let i = 0; i <= 300; i++) {
+      const f = 20 * Math.pow(1000, i / 300); let db;
+      if (f <= P[0][0]) db = P[0][1]; else if (f >= P[P.length - 1][0]) db = P[P.length - 1][1];
+      else { const k = P.findIndex(p => p[0] >= f); const [f0, d0] = P[k - 1], [f1, d1] = P[k]; const t = (Math.log10(f) - Math.log10(f0)) / (Math.log10(f1) - Math.log10(f0)); db = d0 + (d1 - d0) * (1 - Math.cos(Math.PI * t)) / 2; }
+      path.push(`${i ? "L" : "M"}${fx(f).toFixed(1)},${fy(db).toFixed(1)}`);
+    }
+    return `<svg viewBox="0 0 ${w} ${h}" class="freq-svg" role="img" aria-label="Simplified frequency response">${hgrid}${grid}<path d="${path.join("")}" class="fg-curve"/><text x="${w - Rr}" y="${h - 2}" text-anchor="end" class="fg-unit">Hz</text><text x="4" y="${T + 4}" class="fg-unit">dB</text></svg>`;
+  }
+
+  // Simple drawings of each microphone shape, used until a photo is added
+  function micDrawing(shape) {
+    const st = `class="md-body"`, gr = `class="md-grille"`;
+    const shapes = {
+      handheld: `<path d="M88 150 L112 150 L106 250 L94 250 Z" ${st}/><circle cx="100" cy="112" r="40" ${gr}/><rect x="86" y="148" width="28" height="8" rx="2" ${st}/>`,
+      stick: `<rect x="86" y="70" width="28" height="70" rx="6" ${gr}/><path d="M86 140 L114 140 L108 250 L92 250 Z" ${st}/>`,
+      kick: `<ellipse cx="100" cy="105" rx="52" ry="48" ${gr}/><path d="M82 148 L118 148 L110 230 L90 230 Z" ${st}/>`,
+      ldc: `<rect x="66" y="40" width="68" height="110" rx="34" ${gr}/><rect x="72" y="148" width="56" height="95" rx="8" ${st}/><circle cx="100" cy="190" r="5" class="md-dot"/>`,
+      sdc: `<rect x="88" y="40" width="24" height="40" rx="5" ${gr}/><rect x="88" y="78" width="24" height="172" rx="5" ${st}/>`,
+      ribbon: `<rect x="70" y="50" width="60" height="120" rx="10" ${gr}/><rect x="80" y="170" width="40" height="70" rx="6" ${st}/>`,
+      boundary: `<rect x="40" y="150" width="120" height="22" rx="8" ${st}/><rect x="80" y="138" width="40" height="14" rx="4" ${gr}/>`,
+      shotgun: `<rect x="24" y="110" width="152" height="22" rx="10" ${gr}/><rect x="150" y="108" width="34" height="26" rx="6" ${st}/>`,
+      clip: `<rect x="80" y="80" width="40" height="50" rx="10" ${gr}/><rect x="86" y="128" width="28" height="30" rx="4" ${st}/><path d="M100 158 L100 210 L70 210" class="md-line"/>`
+    };
+    return `<svg viewBox="0 0 200 280" class="mic-draw" role="img" aria-label="Drawing of the microphone type">${shapes[shape] || shapes.stick}</svg>`;
+  }
+
+  function micPhoto(m, cls) {
+    return m.photo ? `<figure class="${cls}"><img data-src="${esc(m.photo)}" alt="${esc(m.maker + " " + m.name)}">${m.credit ? `<figcaption>${esc(m.credit)}</figcaption>` : ""}</figure>` : `<div class="${cls} drawn">${micDrawing(m.shape)}<span class="small">Photo coming soon</span></div>`;
+  }
+
+  function micLibrary() {
+    const M = window.MICS || [], L = ML();
+    const uses = Object.keys(L.uses).filter(u => M.some(m => (m.uses || []).includes(u)));
+    const guide = [["Kick drum", "kick"], ["Snare", "snare"], ["Toms", "toms"], ["Hi-hat", "hihat"], ["Drum overheads", "overheads"], ["Electric guitar amp", "guitar-amp"], ["Bass", "bass"], ["Acoustic guitar", "acoustic-guitar"], ["Studio vocals", "vocals"], ["Live vocals", "live"], ["Piano", "piano"], ["Brass", "brass"], ["Speech / podcast", "speech"], ["Film dialogue", "film"]];
+    const html = `
+<div class="wrap">
+  ${crumbs([["#/", "Home"], [null, "Microphones"]])}
+  <h1>Microphone library</h1>
+  <p class="lead">Classic and everyday studio microphones: how they work, how they sound and what to use them for. Open a mic for its polar pattern, frequency response and tips. For the theory, see the <a href="#/topic/microphones">Microphones</a> topic.</p>
+  <div class="mic-filters">
+    <input type="search" class="mic-search" placeholder="Search, e.g. SM57 or vocals" aria-label="Search microphones">
+    <div class="chips" role="group" aria-label="Type">${["all", "school", "dynamic", "condenser", "ribbon"].map(t => `<button class="chip ${t === "all" ? "on" : ""}" data-type="${t}">${t === "all" ? "All mics" : t === "school" ? "In our studio" : L.type[t]}</button>`).join("")}</div>
+    <div class="chips" role="group" aria-label="Good for"><button class="chip on" data-use="all">Any use</button>${uses.map(u => `<button class="chip" data-use="${u}">${esc(L.uses[u])}</button>`).join("")}</div>
+  </div>
+  <div class="mic-grid">${M.slice().sort((a, b) => (b.school ? 1 : 0) - (a.school ? 1 : 0)).map(m => `
+    <a class="mic-card" href="#/mic/${m.id}" data-type="${m.type}" data-school="${m.school ? 1 : 0}" data-uses="${(m.uses || []).join(" ")}" data-text="${esc((m.maker + " " + m.name + " " + (m.good || []).join(" ")).toLowerCase())}">
+      ${micPhoto(m, "mic-thumb")}
+      <div class="mic-card-body"><strong>${esc(m.maker)} ${esc(m.name)}</strong>
+      <span class="mic-tags"><span class="pill t-${m.type}">${L.type[m.type]}${m.size ? " · " + esc(m.size) : ""}</span><span class="pill">${esc(L.pattern[m.patterns[0]] || m.patterns[0])}${m.patterns.length > 1 ? " +" + (m.patterns.length - 1) : ""}</span>${m.school ? `<span class="pill ready">In our studio</span>` : ""}</span>
+      <span class="small">${esc((m.good || []).slice(0, 3).join(" · "))}</span></div>
+    </a>`).join("")}</div>
+  <p class="mic-none small" hidden>No microphones match. Try another filter.</p>
+
+  <h2 style="margin-top:40px">Which mic for…?</h2>
+  <p class="small">Starting points, not rules: the right choice also depends on the style, the room and what else is in the mix.</p>
+  <div class="table-wrap"><table class="data"><thead><tr><th>Source</th><th>Common choices</th></tr></thead><tbody>
+  ${guide.map(([lab, u]) => { const list = M.filter(m => (m.uses || []).includes(u)); return list.length ? `<tr><td>${lab}</td><td>${list.map(m => `<a href="#/mic/${m.id}">${esc(m.maker)} ${esc(m.name)}</a>`).join(", ")}</td></tr>` : ""; }).join("")}
+  </tbody></table></div>
+</div>`;
+    const after = () => {
+      let type = "all", use = "all";
+      const apply = () => {
+        const q = main.querySelector(".mic-search").value.trim().toLowerCase(); let n = 0;
+        main.querySelectorAll(".mic-card").forEach(c => { const ok = (type === "all" || (type === "school" ? c.dataset.school === "1" : c.dataset.type === type)) && (use === "all" || c.dataset.uses.split(" ").includes(use)) && (!q || c.dataset.text.includes(q)); c.hidden = !ok; if (ok) n++; });
+        main.querySelector(".mic-none").hidden = n > 0;
+      };
+      main.querySelectorAll("[data-type].chip").forEach(b => b.onclick = () => { type = b.dataset.type; main.querySelectorAll("[data-type].chip").forEach(x => x.classList.toggle("on", x === b)); apply(); });
+      main.querySelectorAll("[data-use]").forEach(b => b.onclick = () => { use = b.dataset.use; main.querySelectorAll("[data-use]").forEach(x => x.classList.toggle("on", x === b)); apply(); });
+      main.querySelector(".mic-search").oninput = apply;
+      wireTopic({});
+    };
+    return { nav: "mics", html, after };
+  }
+
+  function micPage(id) {
+    const M = window.MICS || [], L = ML(), m = M.find(x => x.id === id);
+    if (!m) return { html: notFound() };
+    const facts = [["Type", L.type[m.type] + (m.size ? ` (${m.size})` : "")], ["Polar pattern", m.patterns.map(p => L.pattern[p] || p).join(", ")], ["Phantom power", m.phantom ? "Needed (+48 V)" : (m.type === "ribbon" ? "Not needed (passive ribbon)" : (m.shape === "ldc" ? "Not used (own power supply)" : "Not needed"))], ["Frequency range", m.range], ["Maximum SPL", m.spl], ["Introduced", m.year]].filter(([, v]) => v);
+    const i = M.indexOf(m), prev = M[(i - 1 + M.length) % M.length], next = M[(i + 1) % M.length];
+    const overlap = x => (x.uses || []).filter(u => (m.uses || []).includes(u)).length + (x.type === m.type ? 0.5 : 0);
+    const similar = M.filter(x => x !== m && overlap(x) >= 1).sort((a, b) => overlap(b) - overlap(a)).slice(0, 4);
+    const html = `
+<div class="wrap">
+  ${crumbs([["#/", "Home"], ["#/mics", "Microphones"], [null, m.maker + " " + m.name]])}
+  <div class="mic-head">
+    ${micPhoto(m, "mic-photo")}
+    <div>
+      <p class="mic-maker">${esc(m.maker)}</p>
+      <h1>${esc(m.name)}</h1>
+      <p class="lead">${esc(m.character)}</p>
+      <div class="table-wrap"><table class="data mic-facts"><tbody>${facts.map(([k, v]) => `<tr><th>${k}</th><td>${esc(v)}</td></tr>`).join("")}</tbody></table></div>
+      ${m.switches && m.switches.length ? `<h3>Switches and features</h3><ul>${m.switches.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
+    </div>
+  </div>
+
+  <div class="mic-graphs">
+    <div class="mic-graph"><h2>Polar pattern</h2>
+      <div class="polar-row">${m.patterns.map(p => `<figure>${polarSVG(p)}<figcaption>${esc(L.pattern[p] || p)}</figcaption></figure>`).join("")}</div>
+      <p class="small">0° is the front of the microphone. Rings show how many dB quieter sound is from each direction.${m.patterns.includes("lobar") ? " A shotgun's pattern narrows at high frequencies; this shows the general shape." : ""}</p>
+    </div>
+    <div class="mic-graph"><h2>Frequency response</h2>
+      ${freqSVG(m.curve)}
+      <p class="small">Simplified from the manufacturer's published graph to show the shape (boosts, dips and roll-off), not exact values. Close to the source, directional mics also gain bass (proximity effect).</p>
+    </div>
+  </div>
+
+  <div class="two-col mic-uses">
+    <div class="callout good"><strong>Good for</strong><ul>${m.good.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>
+    <div class="callout"><strong>Less suited to</strong><ul>${m.notGood.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>
+  </div>
+  ${m.famous && m.famous.length ? `<h2>Where you'll hear it</h2><ul>${m.famous.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
+  ${m.tip ? `<div class="callout"><strong>Tip:</strong> ${esc(m.tip)}</div>` : ""}
+  <h2>In the exam</h2>
+  <p>To evaluate a microphone for a job, link each feature to the source: the <strong>type</strong> (sensitivity, SPL handling, transient response), the <strong>polar pattern</strong> (what it picks up and rejects, spill) and the <strong>frequency response</strong> (which parts of the source it boosts or loses). Then make a judgement. For how to plan longer answers, see <a href="#/exam/c4-skills">C4 exam skills</a>.</p>
+  ${similar.length ? `<h2>Also used for similar jobs</h2><p>${similar.map(x => `<a class="pill" href="#/mic/${x.id}">${esc(x.maker)} ${esc(x.name)}</a>`).join(" ")}</p>` : ""}
+  <p class="mic-nav"><a href="#/mic/${prev.id}">← ${esc(prev.maker)} ${esc(prev.name)}</a><a href="#/mics">All microphones</a><a href="#/mic/${next.id}">${esc(next.maker)} ${esc(next.name)} →</a></p>
+</div>`;
+    return { nav: "mics", html, after: () => wireTopic({}) };
+  }
 
   /* ==========================================================
      TEACHER DASHBOARD  (#/teacher, not linked in the menu)

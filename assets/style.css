@@ -434,3 +434,44 @@ a.pill:hover { background: var(--accent-soft); color: var(--ink); }
 .dash-pick { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
 .dash-miss li { margin-bottom: 8px; }
 .dash-new { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 14px; }
+
+/* ---------- Microphone library ---------- */
+.mic-filters { display: grid; gap: 10px; margin: 18px 0 20px; }
+.mic-search { padding: 9px 12px; border: 1px solid var(--line, #ddd6c8); border-radius: 8px; font: inherit; max-width: 360px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { border: 1px solid #ddd6c8; background: #fff; border-radius: 99px; padding: 5px 12px; font: inherit; font-size: .85rem; cursor: pointer; color: var(--ink-2); }
+.chip.on { background: var(--console, #1f2a33); color: #fff; border-color: var(--console, #1f2a33); }
+.mic-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; }
+.mic-card { display: flex; flex-direction: column; background: #fff; border: 1px solid #e6dfd2; border-radius: 12px; overflow: hidden; text-decoration: none; color: inherit; transition: transform .12s, box-shadow .12s; }
+.mic-card:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(0,0,0,.08); }
+.mic-card[hidden] { display: none; }
+.mic-thumb { height: 170px; margin: 0; background: #f4f0e8; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.mic-thumb img { max-height: 160px; max-width: 90%; object-fit: contain; }
+.mic-thumb .mic-draw { height: 130px; }
+.mic-card-body { padding: 10px 12px 12px; display: grid; gap: 6px; }
+.mic-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.pill.t-dynamic { background: #e3edf7; color: #2b5d8a; } .pill.t-condenser { background: #f6e8dc; color: #9a5a22; } .pill.t-ribbon { background: #ece4f4; color: #64408f; }
+.mic-head { display: grid; grid-template-columns: 260px 1fr; gap: 28px; align-items: start; margin-top: 10px; }
+.mic-photo { margin: 0; background: #f4f0e8; border-radius: 14px; min-height: 300px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 14px; }
+.mic-photo img { max-width: 100%; max-height: 380px; object-fit: contain; }
+.mic-photo figcaption { font-size: .72rem; color: var(--ink-3); margin-top: 6px; }
+.mic-photo .mic-draw { height: 240px; }
+.mic-maker { margin: 0; color: var(--ink-3); text-transform: uppercase; letter-spacing: .08em; font-size: .8rem; font-weight: 600; }
+.mic-head h1 { margin-top: 2px; }
+.mic-facts th { width: 38%; text-align: left; }
+.mic-draw .md-body { fill: #3a4650; } .mic-draw .md-grille { fill: #9aa5ae; stroke: #6c7780; stroke-width: 2; } .mic-draw .md-dot { fill: var(--accent); } .mic-draw .md-line { fill: none; stroke: #3a4650; stroke-width: 6; }
+.mic-graphs { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 22px; margin: 28px 0; }
+.mic-graph { background: #fff; border: 1px solid #e6dfd2; border-radius: 12px; padding: 14px 16px; }
+.mic-graph h2 { margin-top: 0; font-size: 1.1rem; }
+.polar-row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.polar-row figure { margin: 0; text-align: center; flex: 1 1 140px; max-width: 220px; }
+.polar-row figcaption { font-size: .8rem; font-weight: 600; color: var(--ink-2); }
+.polar-svg { width: 100%; height: auto; }
+.pg-ring { fill: none; stroke: #e3ddd1; } .pg-spoke { stroke: #eee8dd; } .pg-lab { font-size: 7px; fill: #9a9184; } .pg-ang { font-size: 9px; fill: #7d7468; }
+.pg-shape { fill: rgba(214, 90, 49, .18); stroke: var(--accent, #d65a31); stroke-width: 2; stroke-linejoin: round; }
+.freq-svg { width: 100%; height: auto; }
+.fg-v, .fg-h { stroke: #eee8dd; } .fg-zero { stroke: #cfc7b8; } .fg-lab, .fg-unit { font-size: 10px; fill: #8a8174; }
+.fg-curve { fill: none; stroke: var(--accent, #d65a31); stroke-width: 2.5; stroke-linejoin: round; }
+.mic-uses { margin: 10px 0 20px; }
+.mic-nav { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 36px; padding-top: 14px; border-top: 1px solid #e6dfd2; }
+@media (max-width: 760px) { .mic-head, .mic-graphs { grid-template-columns: 1fr; } .mic-photo { min-height: 200px; } }
