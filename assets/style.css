@@ -354,3 +354,9 @@ a.genre:hover { border-color: var(--accent); }
 .timeline li { position: relative; padding: 2px 0 10px 18px; }
 .timeline li::before { content: ""; position: absolute; left: -8px; top: 8px; width: 11px; height: 11px; border-radius: 50%; background: var(--paper); border: 3px solid var(--accent); }
 .timeline .y { font-family: var(--mono); font-weight: 700; margin-right: 6px; }
+a.pill { text-decoration: none; }
+a.pill:hover { background: var(--accent-soft); color: var(--ink); }
+.genre-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin: 8px 0; }
+.genre-facts > div { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; }
+.genre-facts h4 { margin: 0 0 6px; }
+.genre-facts ul { margin: 0; padding-left: 18px; }

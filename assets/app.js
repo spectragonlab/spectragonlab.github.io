@@ -12,6 +12,8 @@
   const H = window.HISTORY = window.HISTORY || {};
   const histItems = () => S.eras.concat(S.crossEra);
   const histById = id => histItems().find(e => e.id === id);
+  const GN = window.GENRES = window.GENRES || {};
+  const genreById = id => S.genres.find(g => g.id === id);
   const main = document.getElementById("main");
   const GROUP_COLOUR = { A: "var(--a)", B: "var(--b)", C: "var(--c)", D: "var(--d)" };
 
@@ -28,6 +30,7 @@
     [/^\/topic\/([\w-]+)$/, m => topicPage(m[1])],
     [/^\/history$/, history],
     [/^\/history\/([\w-]+)$/, m => historyPage(m[1])],
+    [/^\/genre\/([\w-]+)$/, m => genrePage(m[1])],
     [/^\/exam$/, examIndex],
     [/^\/exam\/([\w-]+)$/, m => examPage(m[1])],
     [/^\/glossary$/, glossary]
@@ -193,6 +196,21 @@ ${crumbs([["#/", "Home"], ["#/history", "History & genres"], [null, meta.title]]
     return buildPage(t, "#/history/" + id, head, "history");
   }
 
+  function genrePage(id) {
+    const meta = genreById(id);
+    const t = GN[id];
+    if (!meta) return { html: notFound() };
+    const eraPills = (t && t.eras || []).map(e => { const m = histById(e); return m ? `<a class="pill" href="#/history/${e}">${esc(m.title)}</a>` : ""; }).join("");
+    const head = `
+${crumbs([["#/", "Home"], ["#/history", "History & genres"], [null, meta.title]])}
+<div class="topic-head">
+  <h1>${esc(meta.title)}</h1>
+  <div class="tags">${t && t.dates ? `<span class="pill">${esc(t.dates)}</span>` : ""}<span class="pill cmp">C3</span>${eraPills}</div>
+</div>`;
+    if (!t) return { nav: "history", html: `<div class="wrap narrow">${head}<div class="soon-box"><h3 style="margin-top:0">This page is coming soon</h3></div></div>` };
+    return buildPage(t, "#/genre/" + id, head, "history");
+  }
+
   function wireTopic(t) {
     // In-page jump links (the hash is used for routing, so scroll by script)
     main.querySelectorAll("[data-jump]").forEach(a => a.addEventListener("click", e => {
@@ -276,7 +294,7 @@ ${crumbs([["#/", "Home"], ["#/history", "History & genres"], [null, meta.title]]
   <div class="genre-grid">${S.crossEra.map(c => `<a class="genre" href="#/history/${c.id}">${esc(c.title)} ${statusPill(c.status)}</a>`).join("")}</div>
   <h2>Genres</h2>
   <p>One page per genre: typical instruments and sounds, production traits, which era it belongs to, and a listening list. Find the tracks on your own music app.</p>
-  <div class="genre-grid">${S.genres.map(g => `<div class="genre">${esc(g)} <span class="pill soon">Soon</span></div>`).join("")}</div>
+  <div class="genre-grid">${S.genres.map(g => `<a class="genre" href="#/genre/${g.id}">${esc(g.title)} ${statusPill(g.status)}</a>`).join("")}</div>
 </div>` };
   }
 
@@ -305,6 +323,7 @@ ${crumbs([["#/", "Home"], ["#/history", "History & genres"], [null, meta.title]]
     const all = [];
     Object.keys(T).forEach(id => (T[id].keywords || []).forEach(k => all.push(Object.assign({ topic: id }, k))));
     Object.keys(H).forEach(id => (H[id].keywords || []).forEach(k => all.push(Object.assign({ hist: id }, k))));
+    Object.keys(GN).forEach(id => (GN[id].keywords || []).forEach(k => all.push(Object.assign({ genre: id }, k))));
     all.sort((a, b) => a.en.localeCompare(b.en));
     return { nav: "glossary", html: `
 <div class="wrap narrow">
@@ -319,8 +338,8 @@ ${crumbs([["#/", "Home"], ["#/history", "History & genres"], [null, meta.title]]
       const draw = q => {
         q = q.trim().toLowerCase();
         const rows = all.filter(k => !q || (k.en + " " + k.def).toLowerCase().includes(q));
-        tb.innerHTML = rows.map(k => { const t = k.hist ? Object.assign({ id: k.hist }, histById(k.hist)) : topicById(k.topic);
-          const href = k.hist ? "#/history/" + k.hist : "#/topic/" + t.id;
+        tb.innerHTML = rows.map(k => { const t = k.hist ? histById(k.hist) : k.genre ? genreById(k.genre) : topicById(k.topic);
+          const href = k.hist ? "#/history/" + k.hist : k.genre ? "#/genre/" + k.genre : "#/topic/" + t.id;
           return `<tr><td>${esc(k.en)}${k.use ? `<span class="use">USE</span>` : ""}</td><td>${esc(k.def)}</td><td><a href="${href}">${esc(t.title)}</a></td></tr>`; }).join("")
           || `<tr><td colspan="3">No matches.</td></tr>`;
       };
