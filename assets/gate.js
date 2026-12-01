@@ -21,7 +21,7 @@
   let bundle = null, k_ = null;
 
   async function load() {
-    const r = await fetch("data/site.enc", { cache: "no-cache" });
+    const r = await fetch("data/site.enc?v=" + (window.MT_DATA_V || Date.now()), { cache: "no-cache" });
     if (!r.ok) throw new Error("Could not load the site data.");
     bundle = await r.json();
   }
@@ -53,7 +53,7 @@
     s.src = URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
     s.onload = () => {
       const a = document.createElement("script");
-      a.src = "assets/app.js";
+      a.src = "assets/app.js?v=" + (window.MT_DATA_V || "");
       document.body.appendChild(a);
     };
     document.body.appendChild(s);
