@@ -319,10 +319,31 @@ ${crumbs([["#/", "Home"], ["#/history", "History & genres"], [null, meta.title]]
   function examPage(id) {
     const meta = S.examPages.find(p => p.id === id);
     if (!meta) return { html: notFound() };
-    const pg = P["exam/" + id];
+    let pg = P["exam/" + id];
     const head = `${crumbs([["#/", "Home"], ["#/exam", "Exam skills"], [null, meta.title]])}<h1>${esc(meta.title)}</h1>`;
     if (!pg) return { nav: "exam", html: `<div class="wrap narrow">${head}<div class="soon-box"><h3 style="margin-top:0">This page is coming soon</h3><p style="margin:0">${esc(meta.blurb)}</p></div></div>` };
-    return { nav: "exam", html: `<div class="wrap narrow">${head}<p class="lead">${pg.lead}</p><div class="table-wrap">${pg.html}</div></div>` };
+    // Long pages: numbered sections with a side menu, like the topic pages.
+    // A long html page (4+ <h3> headings) is split into sections automatically;
+    // extra sections can be added with pg.sections.
+    let secs = pg.sections ? pg.sections.slice() : [];
+    let intro = "";
+    const tag = pg.html && (pg.html.match(/<h2>/g) || []).length >= 3 ? "h2" : pg.html && (pg.html.match(/<h3>/g) || []).length >= 4 ? "h3" : null;
+    if (tag) {
+      const parts = pg.html.split("<" + tag + ">");
+      intro = parts.shift();
+      const auto = parts.map(p => { const i = p.indexOf("</" + tag + ">"); const t = p.slice(0, i).replace(/<[^>]+>/g, "").replace(/&amp;/g, "&"); return { id: t.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""), title: t, html: p.slice(i + 5) }; });
+      // Extra sections with "after" go straight after that section; the rest go at the end
+      secs.filter(x => !x.after).forEach(x => auto.push(x));
+      secs.filter(x => x.after).forEach(x => { const k = auto.findIndex(a => a.id === x.after); auto.splice(k < 0 ? auto.length : k + 1, 0, x); });
+      secs = auto;
+    } else if (pg.html && secs.length) intro = pg.html;
+    if (secs.length) {
+      pg = Object.assign({}, pg, { sections: secs, html: intro.trim() });
+      const toc = `<nav class="toc" aria-label="On this page"><ol>${pg.sections.map((s, i) => `<li><a href="#/exam/${id}" data-jump="sec-${s.id}"><span class="n">${i + 1}</span>${esc(s.title)}</a></li>`).join("")}</ol></nav>`;
+      const body = pg.sections.map((s, i) => `<section class="tsec" id="sec-${s.id}"><h2><span class="n">${i + 1}</span>${esc(s.title)}</h2><div class="table-wrap">${s.html}</div></section>`).join("");
+      return { nav: "exam", html: `<div class="wrap">${head}<p class="lead" style="margin-top:16px">${pg.lead}</p>${pg.html ? `<div class="table-wrap">${pg.html}</div>` : ""}<div class="topic-layout">${toc}<div class="tbody">${body}</div></div></div>`, after: () => wireTopic(pg) };
+    }
+    return { nav: "exam", html: `<div class="wrap narrow">${head}<p class="lead">${pg.lead}</p><div class="table-wrap">${pg.html}</div></div>`, after: () => wireTopic(pg) };
   }
 
   /* ---------------- GLOSSARY ---------------- */
