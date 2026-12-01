@@ -47,6 +47,130 @@
     [/^\/mic\/([\w-]+)$/, m => micPage(m[1])]
   ];
 
+
+  /* ==========================================================
+     AUTOMATIC LINKS AND BACKLINKS
+     - apply(): links the first mention of each equipment,
+       plug-in, microphone, technique or genre on a page.
+     - related(): "Mentioned on" lists and "Equipment and
+       plug-ins" boxes.
+     - jump(): #/topic/x?s=section scrolls to that section.
+     Terms: content/links.js plus names from the data files.
+     ========================================================== */
+  const LNK = (function () {
+    const GEAR_AKA = {
+      "scarlett-4i4": ["Scarlett 4i4", "Scarlett 2i2", "Scarlett 18i20", "Focusrite Scarlett", "Scarlett"], "studiolive-32": ["StudioLive 32", "StudioLive"],
+      "dbx-160a": ["dbx 160A", "dbx 160", "160A"], "studio-channel": ["Studio Channel"], "1176": ["UREI 1176", "1176"], "la-2a": ["LA-2A"], pultec: ["Pultec", "EQP-1A"],
+      "di-passive": ["passive DI"], "di-active": ["active DI"], reamp: ["reamp box", "reamping", "re-amping"], "yamaha-hs": ["Yamaha HS5", "Yamaha HS8", "HS5", "HS8"],
+      "krk-rokit": ["KRK Rokit", "Rokit"], dt770: ["DT 770 PRO", "DT 770", "DT770"], m50x: ["ATH-M50x"], "headphone-amp": ["headphone amp", "headphone amplifier", "HA400"],
+      "model-d": ["Behringer Model D"], minifreak: ["MiniFreak"], microfreak: ["MicroFreak"], "minilogue-xd": ["minilogue xd", "minilogue", "Minilogue"], "bass-station": ["Bass Station II", "Bass Station"],
+      volca: ["volca", "Volca"], "roland-aira": ["AIRA Compact", "AIRA", "TR-8S"], "tr-808": ["TR-808", "808"], mpc: ["Akai MPC", "MPC60", "MPC"], "mpk-mini": ["MPK Mini", "MPK mini"],
+      launchkey: ["Launchkey"], amps: ["JC-120", "Jazz Chorus"]
+    };
+    const PLUG_AKA = {
+      compressor: ["Logic Compressor", "Logic's Compressor"], limiter: ["Adaptive Limiter"], "noise-gate": ["Logic's Noise Gate"], deesser: ["DeEsser 2", "DeEsser"],
+      "vintage-eq": ["Vintage EQ Collection", "Vintage Tube EQ", "Vintage Console EQ", "Vintage Graphic EQ"], tremolo: ["Rotor Cabinet"], chorus: ["Ensemble (Logic)"],
+      overdrive: [], gain: ["Gain plug-in"], "vocal-transformer": ["Vocal Transformer", "Pitch Shifter"], "direction-mixer": ["Direction Mixer", "Stereo Spread"],
+      "step-fx": ["Step FX", "Remix FX"], "flex-pitch": ["Flex Pitch", "Flex Time"], "vintage-keys": ["Vintage B3", "Vintage Electric Piano", "Vintage Clav", "Vintage Mellotron"],
+      "studio-strings": ["Studio Strings", "Studio Horns"], "session-players": ["Session Players", "Session Player", "Bass Player", "Keyboard Player", "Synth Player"],
+      "drum-kit-designer": ["Drum Kit Designer", "Drummer track", "Logic's Drummer"], noisemaker: ["TAL-NoiseMaker", "TAL NoiseMaker", "NoiseMaker", "Noisemaker"],
+      serum: ["Serum 2", "Serum"], labs: ["Spitfire LABS"], kotelnikov: ["TDR Kotelnikov", "Kotelnikov"], supermassive: ["Valhalla Supermassive", "ValhallaSupermassive", "Supermassive"],
+      "valhalla-free": ["Freq Echo", "Space Modulator"], "tal-chorus": ["TAL-Chorus-LX"], "kilohearts-essentials": ["Kilohearts Essentials"], youlean: ["Youlean Loudness Meter", "Youlean"],
+      span: ["Voxengo SPAN"], "pro-q": ["FabFilter Pro-Q", "Pro-Q"], vintageverb: ["ValhallaVintageVerb", "VintageVerb"], ozone: ["iZotope Ozone", "Ozone"], kontakt: ["Kontakt Player", "Kontakt"],
+      "tdr-nova": ["TDR Nova"], "auto-tune": ["Auto-Tune"], "decent-sampler": ["Decent Sampler"], "surge-xt": ["Surge XT"], sampler: ["Logic's Sampler"], "drum-synth": ["Drum Synth"]
+    };
+    const MIC_AKA = { u87: ["U87", "U 87"], u47: ["U47", "U 47"], c414: ["C414"], nt5: ["Rode NT5"], c1000s: ["C1000S", "C1000 S"], md421: ["MD421", "MD 421"], ld2: ["Artemis LD-2", "LD-2"], "4038": ["Coles 4038"], r121: ["R-121", "Royer R-121"] };
+    const SKIP = "a,h1,h2,h3,h4,h5,h6,button,code,pre,label,input,textarea,select,script,style,svg,summary,th,nav,figcaption,.crumbs,.toc,.pill,.tags,.row-item,.mic-card,.cat-tile,.chain-strip,[data-widget],.mic-facts,.words-table,.related-box,.mentions,.mic-nav,.no-links,.songs-h,.lcard h4";
+    let mapCS = null, mapCI = {}, reCS, reCI, targets = {}, pageIndex = null;
+    const escRe = t => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const distinctive = n => /\d/.test(n) && /[A-Za-z]/.test(n) && n.replace(/\W/g, "").length >= 4;
+
+    function build() {
+      if (mapCS) return; mapCS = {};
+      const addT = (href, title, terms, cs) => { targets[href] = targets[href] || { href, title, terms: [] }; terms.forEach(t => { t = (t || "").trim(); if (!t) return; targets[href].terms.push(t); if (cs) { if (!mapCS[t]) mapCS[t] = href; } else { const k = t.toLowerCase(); if (!mapCI[k]) mapCI[k] = href; } }); };
+      (window.GEAR || []).forEach(g => { const maker = /^e\.g\./.test(g.maker || "") ? "" : (g.maker || ""); let terms = GEAR_AKA[g.id] || g.aka; if (!terms) { terms = []; if (maker && !/\//.test(maker)) terms.push(maker + " " + g.name); if (distinctive(g.name)) terms.push(g.name); } addT("#/gear/" + g.id, gearTitle(g), terms, true); });
+      (window.PLUGINS || []).forEach(p => { const generic = ["compressor", "limiter", "noise-gate", "gain", "chorus", "flanger", "phaser", "tremolo", "sampler", "overdrive", "automation", "monitoring", "editing", "exporting", "quantise", "time-pitch", "buses-sends", "parallel", "autofilter"]; let terms = PLUG_AKA[p.id] || p.aka || (generic.includes(p.id) ? [] : [p.name]); addT("#/plugin/" + p.id, p.name + (p.maker === "Apple" ? " (Logic)" : ""), terms, !(p.aka && !PLUG_AKA[p.id] && p.maker === "Apple" && p.kind === "tool")); });
+      (window.MICS || []).forEach(m => { const terms = [m.maker + " " + m.name].concat(MIC_AKA[m.id] || []); if (distinctive(m.name)) terms.push(m.name); if (m.maker === "Røde") terms.push("Rode " + m.name); addT("#/mic/" + m.id, m.maker + " " + m.name, terms, true); });
+      (window.LINK_TERMS || []).forEach(([pat, href, cs]) => { pat.split("|").forEach(t => { if (cs) { if (!mapCS[t]) mapCS[t] = href; } else { const k = t.toLowerCase(); if (!mapCI[k]) mapCI[k] = href; } }); });
+      const mk = (keys, flags) => keys.length ? new RegExp("(?<![\\w-])(" + keys.sort((a, b) => b.length - a.length).map(escRe).join("|") + ")(?![\\w-])", flags) : null;
+      reCS = mk(Object.keys(mapCS), "g"); reCI = mk(Object.keys(mapCI), "gi");
+    }
+    const base = h => h.split("?")[0];
+
+    function apply(path) {
+      if (/^\/(practice|teacher)/.test(path)) return;
+      build();
+      const cur = "#" + path, used = new Set([cur]);
+      const scope = main.querySelector(".wrap") || main;
+      const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT, { acceptNode: n => (!n.nodeValue.trim() || (n.parentElement && n.parentElement.closest(SKIP))) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
+      const nodes = []; while (walker.nextNode()) nodes.push(walker.currentNode);
+      nodes.forEach(node => {
+        const text = node.nodeValue, found = [];
+        if (reCS) { reCS.lastIndex = 0; let m; while ((m = reCS.exec(text))) found.push({ i: m.index, s: m[0], href: mapCS[m[0]], cs: 1 }); }
+        if (reCI) { reCI.lastIndex = 0; let m; while ((m = reCI.exec(text))) found.push({ i: m.index, s: m[0], href: mapCI[m[0].toLowerCase()], cs: 0 }); }
+        if (!found.length) return;
+        found.sort((a, b) => a.i - b.i || b.cs - a.cs || b.s.length - a.s.length);
+        const pick = []; let end = 0;
+        found.forEach(f => { if (f.i < end || !f.href) return; end = f.i + f.s.length; const b = base(f.href); if (used.has(b) || used.has(f.href)) return; used.add(b); pick.push(f); });
+        if (!pick.length) return;
+        const frag = document.createDocumentFragment(); let pos = 0;
+        pick.forEach(f => { if (f.i > pos) frag.appendChild(document.createTextNode(text.slice(pos, f.i))); const a = document.createElement("a"); a.href = f.href; a.className = "autolink"; a.textContent = f.s; frag.appendChild(a); pos = f.i + f.s.length; });
+        if (pos < text.length) frag.appendChild(document.createTextNode(text.slice(pos)));
+        node.parentNode.replaceChild(frag, node);
+      });
+    }
+
+    // Which equipment / plug-ins / mics each page mentions
+    function index() {
+      if (pageIndex) return pageIndex; build();
+      const strip = o => JSON.stringify(o || "").replace(/<[^>]+>/g, " ").replace(/\\n/g, " ");
+      const pages = [];
+      S.topics.forEach(t => T[t.id] && pages.push({ href: "#/topic/" + t.id, title: t.title, kind: "Topic", text: strip(T[t.id]) }));
+      histItems().forEach(e => H[e.id] && pages.push({ href: "#/history/" + e.id, title: e.title, kind: "History", text: strip(H[e.id]) }));
+      S.genres.forEach(g => GN[g.id] && pages.push({ href: "#/genre/" + g.id, title: g.title, kind: "Genre", text: strip(GN[g.id]) }));
+      (S.examPages || []).forEach(e => P["exam/" + e.id] && pages.push({ href: "#/exam/" + e.id, title: e.title, kind: "Exam skills", text: strip(P["exam/" + e.id]) }));
+      (window.GEAR || []).forEach(g => pages.push({ href: "#/gear/" + g.id, title: gearTitle(g), kind: "Studio", text: strip([g.summary, g.how, g.history, g.try]) }));
+      (window.PLUGINS || []).forEach(p => pages.push({ href: "#/plugin/" + p.id, title: p.name, kind: "Plug-in", text: strip([p.summary, p.how, p.listen, (window.LESSONS || {})[p.id]]) }));
+      const re = new RegExp("(?<![\\w-])(" + Object.keys(mapCS).filter(k => /^#\/(gear|plugin|mic)\//.test(mapCS[k])).sort((a, b) => b.length - a.length).map(escRe).join("|") + ")(?![\\w-])", "g");
+      const mentions = {}, onPage = {};
+      pages.forEach(pg => { onPage[pg.href] = new Set(); let m; re.lastIndex = 0; while ((m = re.exec(pg.text))) { const h = mapCS[m[0]]; if (h === pg.href) continue; onPage[pg.href].add(h); (mentions[h] = mentions[h] || new Map()).set(pg.href, pg); } });
+      // Links written in data (See also / concept) count both ways
+      const link = (from, to) => { const b = base(to), pg = pages.find(x => x.href === b), src = pages.find(x => x.href === from); if (!pg || !src) return; (onPage[b] = onPage[b] || new Set()).add(from); (mentions[from] = mentions[from] || new Map()).set(b, pg); };
+      (window.GEAR || []).forEach(g => (g.links || []).forEach(([h]) => link("#/gear/" + g.id, h)));
+      (window.PLUGINS || []).forEach(p => (p.concept || []).forEach(([h]) => link("#/plugin/" + p.id, h)));
+      pageIndex = { pages, mentions, onPage };
+      return pageIndex;
+    }
+
+    function related(path) {
+      const cur = "#" + path;
+      const box = main.querySelector("[data-mentions]");
+      if (box) {
+        const { mentions } = index(); const list = [...((mentions[box.dataset.mentions] || new Map()).values())].filter(p => p.href !== box.dataset.mentions);
+        if (list.length) { const kinds = ["Topic", "History", "Genre", "Exam skills", "Studio", "Plug-in"]; list.sort((a, b) => kinds.indexOf(a.kind) - kinds.indexOf(b.kind)); box.outerHTML = `<section class="mentions"><h2>Where this comes up on the site</h2><p>${list.map(p => `<a class="pill" href="${p.href}"><span class="mk">${esc(p.kind)}</span> ${esc(p.title)}</a>`).join(" ")}</p></section>`; }
+        else box.remove();
+        return;
+      }
+      if (!/^#\/(topic|history|genre|exam)\//.test(cur)) return;
+      const { onPage } = index(); const set = onPage[cur]; if (!set || !set.size) return;
+      const items = [...set].map(h => targets[h]).filter(Boolean);
+      if (!items.length) return;
+      const group = k => items.filter(t => t.href.startsWith(k));
+      const row = (lab, arr) => arr.length ? `<p><strong>${lab}:</strong> ${arr.map(t => `<a class="pill" href="${t.href}">${esc(t.title)}</a>`).join(" ")}</p>` : "";
+      const html = `<section class="related-box"><h2>Equipment and plug-ins for this page</h2>${row("Studio", group("#/gear/"))}${row("Microphones", group("#/mic/"))}${row("Plug-ins and Logic skills", group("#/plugin/"))}</section>`;
+      const host = main.querySelector(".tbody") || main.querySelector(".wrap");
+      if (host) host.insertAdjacentHTML("beforeend", html);
+    }
+
+    function jump() {
+      const q = (location.hash.split("?")[1] || "").match(/(?:^|&)s=([\w-]+)/);
+      if (!q) return;
+      const el = document.getElementById(q[1]); if (!el) return;
+      setTimeout(() => { el.scrollIntoView({ behavior: "smooth", block: "start" }); el.classList.add("jump-hl"); setTimeout(() => el.classList.remove("jump-hl"), 2200); }, 60);
+    }
+    return { apply, related, jump };
+  })();
+
   function router() {
     const path = (location.hash || "#/").slice(1).split("?")[0];
     let html = null, after = null, navKey = "";
@@ -60,6 +184,9 @@
     document.getElementById("nav").classList.remove("open");
     window.scrollTo(0, 0);
     if (after) after();
+    try { LNK.apply(path); } catch (e) { console.warn(e); }
+    try { LNK.related(path); } catch (e) { console.warn(e); }
+    LNK.jump();
     TRK.page(path);
     main.focus({ preventScroll: true });
   }
@@ -1078,6 +1205,18 @@ ${bits.map((bt, i) => `<div><div style="font-size:.78rem;color:var(--ink-3);font
 
 
 
+
+  /* Lesson material (content/plugins/lessons.js) */
+  function lessonHTML(L) {
+    if (!L) return "";
+    const task = t => `<div class="ltask"><h3>${esc(t.title)}</h3>${t.table ? `<div class="table-wrap"><table class="data"><thead><tr>${t.table.head.map(h => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${t.table.rows.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>` : ""}${t.steps ? `<ol>${t.steps.map(x => `<li>${esc(x)}</li>`).join("")}</ol>` : ""}${t.text ? `<p class="small">${esc(t.text)}</p>` : ""}</div>`;
+    return `<section class="from-lessons"><h2>From our lessons</h2>
+${(L.tasks || []).map(task).join("")}
+${L.model ? `<div class="callout model"><strong>Model answer</strong><p class="mq">${esc(L.model.q)}</p><p>“${esc(L.model.a)}”</p><span class="small">An informed model answer, not an official Pearson mark scheme. Notice the structure: WHAT you did → HOW it changes the signal → WHY it helps the mix.</span></div>` : ""}
+${L.words && L.words.length ? `<h3>Upgrade your language</h3><div class="table-wrap"><table class="data words-table"><thead><tr><th>Everyday English (weak)</th><th>Exam English (strong)</th></tr></thead><tbody>${L.words.map(([w, st]) => `<tr><td>${esc(w)}</td><td><strong>${esc(st)}</strong></td></tr>`).join("")}</tbody></table></div>` : ""}
+</section>`;
+  }
+
   /* ==========================================================
      STUDIO  (#/studio and #/gear/:id)
      Data: content/studio/gear.js (window.GEAR, window.GEAR_CATS)
@@ -1099,6 +1238,8 @@ ${bits.map((bt, i) => `<div><div style="font-size:.78rem;color:var(--ink-3);font
       volca: `<rect x="35" y="95" width="130" height="90" rx="6" fill="#1f2a33"/>${knobs(55, 115, 4, 30)}${[0, 1, 2, 3, 4, 5, 6, 7].map(i => `<rect x="${47 + i * 14}" y="150" width="10" height="18" rx="2" fill="${i % 4 ? "#9aa5ae" : "#d65a31"}"/>`).join("")}`,
       pads: `<rect x="40" y="70" width="120" height="140" rx="8" ${b}/>${[0, 1, 2, 3].map(r => [0, 1, 2, 3].map(c => `<rect x="${56 + c * 23}" y="${110 + r * 23}" width="19" height="19" rx="3" ${g}/>`).join("")).join("")}<rect x="56" y="82" width="88" height="16" rx="2" fill="#a7d1c0"/>`,
       controller: `<rect x="10" y="100" width="180" height="85" rx="8" ${b}/>${[0, 1, 2, 3].map(i => `<rect x="${22 + i * 20}" y="110" width="16" height="16" rx="3" ${g}/>`).join("")}${knobs(120, 118, 3, 22)}${keys(20, 138, 160, 15)}`,
+      tape: `<rect x="20" y="90" width="160" height="110" rx="8" ${b}/><circle cx="65" cy="135" r="28" ${g}/><circle cx="135" cy="135" r="28" ${g}/><circle cx="65" cy="135" r="6" ${d}/><circle cx="135" cy="135" r="6" ${d}/><rect x="55" y="175" width="90" height="12" rx="3" fill="#6c5a3a"/>`,
+      pedal: `<rect x="55" y="80" width="90" height="140" rx="12" fill="#3a6a5a"/><circle cx="80" cy="108" r="9" ${g}/><circle cx="120" cy="108" r="9" ${g}/><circle cx="100" cy="190" r="12" ${g}/><circle cx="100" cy="140" r="4" fill="#e74c3c"/>`,
       amp: `<rect x="35" y="60" width="130" height="150" rx="8" ${b}/><rect x="45" y="70" width="110" height="20" rx="3" fill="#e9e1cf"/><rect x="45" y="98" width="110" height="102" rx="4" fill="#5c5446"/><circle cx="100" cy="149" r="38" fill="#3e372c"/>`
     };
     return `<svg viewBox="0 0 200 280" class="mic-draw" role="img" aria-label="Drawing of the equipment type">${S[shape] || S.rack}</svg>`;
@@ -1234,9 +1375,11 @@ ${bits.map((bt, i) => `<div><div style="font-size:.78rem;color:var(--ink-3);font
   ${p.controls && p.controls.length ? `<h2>Main controls</h2><div class="table-wrap"><table class="data"><thead><tr><th>Control</th><th>What it does</th></tr></thead><tbody>${p.controls.map(([k, v]) => `<tr><td><strong>${esc(k)}</strong></td><td>${esc(v)}</td></tr>`).join("")}</tbody></table></div>` : ""}
   ${p.steps && p.steps.length ? `<div class="callout try"><strong>Try it</strong><ol>${p.steps.map(x => `<li>${esc(x)}</li>`).join("")}</ol><span class="small">Ask yourself: what did I change, what happened to the sound, and why?</span></div>` : ""}
   ${p.listen ? `<div class="callout"><strong>Listen for:</strong> ${esc(p.listen)}</div>` : ""}
+  ${lessonHTML((window.LESSONS || {})[p.id])}
   ${p.alt ? `<p><strong>In Logic instead:</strong> ${esc(p.alt)}</p>` : ""}
   ${p.price !== "Logic" ? `<p class="small">Third-party plug-in: features, versions and prices change, so check the maker's website before installing.</p>` : ""}
   ${p.concept && p.concept.length ? `<h2>See also</h2><p>${p.concept.map(([h, t]) => `<a class="pill" href="${h}">${esc(t)}</a>`).join(" ")}</p>` : ""}
+  <div data-mentions="#/plugin/${p.id}"></div>
   ${same.length > 1 ? `<p class="mic-nav"><a href="#/plugin/${prev.id}">← ${esc(prev.name)}</a><a href="#/plugins/${c.id}">${esc(c.title)}</a><a href="#/plugin/${next.id}">${esc(next.name)} →</a></p>` : ""}
 </div>`;
     return { nav: "plugins", html };
@@ -1267,7 +1410,9 @@ ${bits.map((bt, i) => `<div><div style="font-size:.78rem;color:var(--ink-3);font
   ${(gr.good && gr.good.length) || (gr.watch && gr.watch.length) ? `<div class="two-col mic-uses">${list("Good for", gr.good, "good")}${list("Watch out for", gr.watch)}</div>` : ""}
   ${gr.try ? `<div class="callout try"><strong>Try it:</strong> ${esc(gr.try)} <span class="small">Ask yourself: what did I change, what happened to the sound, and why?</span></div>` : ""}
   ${gr.logic ? `<h2>In Logic Pro</h2><p>${esc(gr.logic)}</p>` : ""}
+  ${lessonHTML((window.GEAR_LESSONS || {})[gr.id])}
   ${gr.links && gr.links.length ? `<h2>See also</h2><p>${gr.links.map(([h, t]) => `<a class="pill" href="${h}">${esc(t)}</a>`).join(" ")}</p>` : ""}
+  <div data-mentions="#/gear/${gr.id}"></div>
   ${same.length > 1 ? `<p class="mic-nav"><a href="#/gear/${prev.id}">← ${esc(gearTitle(prev))}</a><a href="#/studio/${gr.cat}">${esc(cat.title)}</a><a href="#/gear/${next.id}">${esc(gearTitle(next))} →</a></p>` : `<p class="mic-nav"><a href="#/studio">← Studio</a></p>`}
 </div>`;
     return { nav: "studio", html, after: () => wireTopic({}) };
@@ -1422,6 +1567,7 @@ ${bits.map((bt, i) => `<div><div style="font-size:.78rem;color:var(--ink-3);font
   <h2>In the exam</h2>
   <p>To evaluate a microphone for a job, link each feature to the source: the <strong>type</strong> (sensitivity, SPL handling, transient response), the <strong>polar pattern</strong> (what it picks up and rejects, spill) and the <strong>frequency response</strong> (which parts of the source it boosts or loses). Then make a judgement. For how to plan longer answers, see <a href="#/exam/c4-skills">C4 exam skills</a>.</p>
   ${similar.length ? `<h2>Also used for similar jobs</h2><p>${similar.map(x => `<a class="pill" href="#/mic/${x.id}">${esc(x.maker)} ${esc(x.name)}</a>`).join(" ")}</p>` : ""}
+  <div data-mentions="#/mic/${m.id}"></div>
   <p class="mic-nav"><a href="#/mic/${prev.id}">← ${esc(prev.maker)} ${esc(prev.name)}</a><a href="#/mics">All microphones</a><a href="#/mic/${next.id}">${esc(next.maker)} ${esc(next.name)} →</a></p>
 </div>`;
     return { nav: "studio", html, after: () => wireTopic({}) };
