@@ -1,0 +1,766 @@
+/* ==========================================================
+   APP: routing, page rendering and interactive widgets.
+   You should not normally need to edit this file to add
+   content: add content files in /content instead.
+   ========================================================== */
+(function () {
+  "use strict";
+
+  const S = window.SITE;
+  const T = window.TOPICS;
+  const P = window.PAGES;
+  const main = document.getElementById("main");
+  const GROUP_COLOUR = { A: "var(--a)", B: "var(--b)", C: "var(--c)", D: "var(--d)" };
+
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const topicById = id => S.topics.find(t => t.id === id);
+  const crumbs = items => `<div class="crumbs">${items.map(([h, l]) => h ? `<a href="${h}">${esc(l)}</a>` : esc(l)).join(" › ")}</div>`;
+  const statusPill = st => st === "ready" ? `<span class="pill ready">Ready</span>` : `<span class="pill soon">Coming soon</span>`;
+
+  /* ---------------- ROUTES ---------------- */
+  const routes = [
+    [/^\/?$/, home],
+    [/^\/(g11|g12)$/, m => courseMap(m[1])],
+    [/^\/topics$/, topicLibrary],
+    [/^\/topic\/([\w-]+)$/, m => topicPage(m[1])],
+    [/^\/history$/, history],
+    [/^\/exam$/, examIndex],
+    [/^\/exam\/([\w-]+)$/, m => examPage(m[1])],
+    [/^\/glossary$/, glossary]
+  ];
+
+  function router() {
+    const path = (location.hash || "#/").slice(1).split("?")[0];
+    let html = null, after = null, navKey = "";
+    for (const [re, fn] of routes) {
+      const m = path.match(re);
+      if (m) { const r = fn(m); html = r.html; after = r.after; navKey = r.nav || ""; break; }
+    }
+    if (html === null) { html = notFound(); }
+    main.innerHTML = html;
+    document.querySelectorAll(".nav a").forEach(a => a.classList.toggle("on", a.dataset.nav === navKey));
+    document.getElementById("nav").classList.remove("open");
+    window.scrollTo(0, 0);
+    if (after) after();
+    main.focus({ preventScroll: true });
+  }
+
+  /* ---------------- HOME ---------------- */
+  function home() {
+    const ready = S.topics.filter(t => t.status === "ready");
+    return { nav: "", html: `
+<div class="wrap">
+  <section class="hero">
+    <h1>A Level Music Technology</h1>
+    <p>Everything you need for the course in one place: explanations, Logic workflows, listening examples, quizzes and exam skills.</p>
+    <div class="meters" aria-hidden="true">${[60, 85, 45, 95, 70, 55].map((h, i) => `<i style="height:${h}%;animation-delay:${i * .3}s"></i>`).join("")}</div>
+  </section>
+
+  <div class="year-pick">
+    <a class="year" href="#/g11"><span class="yr">G11</span><strong>Year 1 course map</strong><span>What we are learning, in order, with links to every topic.</span></a>
+    <a class="year" href="#/g12"><span class="yr">G12</span><strong>Year 2 course map</strong><span>Coursework, history, revision, and the Year 2 depth for each topic.</span></a>
+  </div>
+
+  <h2>Explore</h2>
+  <div class="section-grid">
+    <a class="tile" href="#/topics"><h3>Topic library</h3><p>16 topics: the studio, audio principles, creating & editing, processing & mixing.</p></a>
+    <a class="tile" href="#/history"><h3>History & genres</h3><p>Five eras of recording technology and the genres you need for C3.</p></a>
+    <a class="tile" href="#/exam"><h3>Exam & coursework skills</h3><p>Command words, exam technique, the Listening Log and coursework guides.</p></a>
+    <a class="tile" href="#/glossary"><h3>Glossary</h3><p>Every key word on the site, with a short definition.</p></a>
+  </div>
+
+  <h2>Ready to use</h2>
+  <ul class="new-list">
+    ${ready.map(t => `<li><a href="#/topic/${t.id}"><strong>${t.num}. ${esc(t.title)}</strong></a> <span class="small">· ${esc(t.covers)}</span></li>`).join("")}
+    ${S.examPages.filter(p => p.status === "ready").map(p => `<li><a href="#/exam/${p.id}"><strong>${esc(p.title)}</strong></a> <span class="small">· ${esc(p.blurb)}</span></li>`).join("")}
+  </ul>
+</div>` };
+  }
+
+  /* ---------------- COURSE MAPS ---------------- */
+  function courseMap(y) {
+    const cm = S.courseMaps[y];
+    const units = cm.units.map(u => {
+      const topicLinks = (u.topics || []).map(id => {
+        const t = topicById(id);
+        return `<a href="#/topic/${t.id}" class="${t.status === "ready" ? "" : "soon"}">${t.num}. ${esc(t.title)}${t.status === "ready" ? "" : " (soon)"}</a>`;
+      });
+      const extra = (u.links || []).map(([h, l]) => `<a href="${h}">${esc(l)}</a>`);
+      const all = topicLinks.concat(extra);
+      const pill = u.status ? `<span class="pill ${/now|next/i.test(u.status) ? "now" : ""}">${esc(u.status)}</span>` : "";
+      return `<li class="unit"><h3>${esc(u.title)} ${pill}</h3><p>${esc(u.note)}</p>${all.length ? `<div class="links">${all.join("")}</div>` : ""}</li>`;
+    }).join("");
+    return { nav: y, html: `
+<div class="wrap narrow">
+  ${crumbs([["#/", "Home"], [null, y.toUpperCase()]])}
+  <h1>${esc(cm.title)}</h1>
+  <p class="lead">${esc(cm.intro)}</p>
+  <ol class="units">${units}</ol>
+</div>` };
+  }
+
+  /* ---------------- TOPIC LIBRARY ---------------- */
+  function topicLibrary() {
+    const groups = S.groups.map(g => {
+      const cards = S.topics.filter(t => t.group === g.id).map(t => `
+<a class="tcard ${t.status}" href="#/topic/${t.id}" style="--gc:${GROUP_COLOUR[g.id]}">
+  <span class="num">TOPIC ${t.num} · PLC ${esc(t.plc)}</span>
+  <strong>${esc(t.title)}</strong>
+  <span class="covers">${esc(t.covers)}</span>
+  <span class="meta">${statusPill(t.status)}${t.comps.map(c => `<span class="pill cmp">${c}</span>`).join("")}</span>
+</a>`).join("");
+      return `<section class="group"><div class="group-head"><span class="letter" style="background:${GROUP_COLOUR[g.id]}">${g.id}</span><h2>${esc(g.title)}</h2><p>${esc(g.blurb)}</p></div><div class="topic-grid">${cards}</div></section>`;
+    }).join("");
+    return { nav: "topics", html: `
+<div class="wrap">
+  ${crumbs([["#/", "Home"], [null, "Topics"]])}
+  <h1>Topic library</h1>
+  <p class="lead">Every resource for Areas of Study 1 and 2 lives here, one page per topic. The blue tags show which components test each topic.</p>
+  ${groups}
+</div>` };
+  }
+
+  /* ---------------- TOPIC PAGE ---------------- */
+  function topicPage(id) {
+    const meta = topicById(id);
+    if (!meta) return { html: notFound() };
+    const g = S.groups.find(x => x.id === meta.group);
+    const head = `
+${crumbs([["#/", "Home"], ["#/topics", "Topics"], [null, `${g.id}. ${g.title}`]])}
+<div class="topic-head">
+  <h1>${meta.num}. ${esc(meta.title)}</h1>
+  <div class="tags"><span class="pill">PLC ${esc(meta.plc)}</span>${meta.comps.map(c => `<span class="pill cmp">${c}</span>`).join("")}</div>
+</div>`;
+
+    const t = T[id];
+    if (!t) {
+      return { nav: "topics", html: `
+<div class="wrap narrow">${head}
+  <div class="soon-box">
+    <h3 style="margin-top:0">This topic is coming soon</h3>
+    <p><strong>It will cover:</strong> ${esc(meta.covers)}.</p>
+    <p class="small" style="margin:0">Until then, use the materials in the Teams class notebook.</p>
+  </div>
+</div>` };
+    }
+
+    const secs = [];
+    const add = (key, title, body) => { if (body) secs.push({ key, title, body }); };
+
+    add("learn", "Learn", t.learn && t.learn.map(s => `<div class="sub" id="learn-${s.id}"><h3>${esc(s.title)}</h3>${s.html}</div>`).join(""));
+    add("logic", "In Logic", t.logic && t.logic.length && t.logic.map(l => `
+<div class="logic"><h3>${esc(l.title)}</h3><ol>${l.steps.map(s => `<li>${s}</li>`).join("")}</ol>${l.note ? `<p class="note">${l.note}</p>` : ""}</div>`).join(""));
+    add("listen", "Listen", t.listen && t.listen.length && `<div class="listen-grid">${t.listen.map(a => `
+<div class="lcard"><h4>${esc(a.title)}</h4><p>${esc(a.what)}</p><p class="lf"><strong>Listen for:</strong> ${esc(a.listenFor)}</p>
+<audio controls preload="none" src="${esc(a.file)}" data-missing="1"></audio></div>`).join("")}</div>`);
+    add("check", "Check", t.quiz && `<div data-widget="quiz"></div>`);
+    add("words", "Key words", t.keywords && `<div data-widget="keywords"></div>`);
+    add("exam", "In the exam", t.exam);
+    add("year2", "Year 2: going further", t.year2 && t.year2.map(s => `<div class="sub"><h3>${esc(s.title)}</h3>${s.html}</div>`).join(""));
+
+    const toc = `<nav class="toc" aria-label="On this page"><ol>${secs.map((s, i) => `<li><a href="#/topic/${id}" data-jump="sec-${s.key}"><span class="n">${i + 1}</span>${esc(s.title)}</a></li>`).join("")}</ol></nav>`;
+    const body = secs.map((s, i) => `<section class="tsec" id="sec-${s.key}"><h2><span class="n">${i + 1}</span>${esc(s.title)}</h2>${s.body}</section>`).join("");
+
+    return { nav: "topics", html: `
+<div class="wrap">${head}
+  ${t.lead ? `<p class="lead" style="margin-top:16px">${t.lead}</p>` : ""}
+  <div class="topic-layout">${toc}<div class="tbody">${body}</div></div>
+</div>`, after: () => wireTopic(t) };
+  }
+
+  function wireTopic(t) {
+    // In-page jump links (the hash is used for routing, so scroll by script)
+    main.querySelectorAll("[data-jump]").forEach(a => a.addEventListener("click", e => {
+      e.preventDefault();
+      document.getElementById(a.dataset.jump).scrollIntoView({ behavior: "smooth" });
+    }));
+    // Highlight the current section in the side menu
+    const links = [...main.querySelectorAll(".toc a")];
+    const obs = new IntersectionObserver(entries => {
+      entries.forEach(en => {
+        if (en.isIntersecting) links.forEach(a => a.classList.toggle("on", a.dataset.jump === en.target.id));
+      });
+    }, { rootMargin: "-90px 0px -65% 0px" });
+    main.querySelectorAll(".tsec").forEach(s => obs.observe(s));
+    // Audio not recorded yet: swap the player for a placeholder
+    main.querySelectorAll("audio[data-missing]").forEach(au => {
+      const showMissing = () => { const d = document.createElement("div"); d.className = "missing"; d.textContent = "Recording coming soon"; au.replaceWith(d); };
+      if (window.MT_AUDIO) {            // published site: audio is encrypted
+        const src = au.getAttribute("src");
+        au.removeAttribute("src");
+        window.MT_AUDIO(src).then(url => { if (url) au.src = url; else showMissing(); });
+        return;
+      }
+      au.addEventListener("error", showMissing);
+      fetchCheck(au.getAttribute("src"), showMissing);
+    });
+    // Images (encrypted on the published site)
+    main.querySelectorAll("img[data-src]").forEach(img => {
+      const src = img.dataset.src;
+      const mime = /\.png$/i.test(src) ? "image/png" : "image/jpeg";
+      if (window.MT_ASSET) window.MT_ASSET(src, mime).then(u => { if (u) img.src = u; else img.closest("figure").remove(); });
+      else img.src = src;
+      img.addEventListener("click", () => openLightbox(img));
+    });
+    // Widgets
+    main.querySelectorAll("[data-widget]").forEach(el => {
+      const w = el.dataset.widget;
+      if (w === "polar") polarWidget(el);
+      if (w === "freqgraph") freqGraph(el);
+      if (w === "gainsim") gainSim(el);
+      if (w === "eqcurve") eqCurve(el);
+      if (w === "compcurve") compCurve(el);
+      if (w === "delaycalc") delayCalc(el);
+      if (w === "filesize") fileSize(el);
+      if (w === "binary") binaryWidget(el);
+      if (w === "adsr") adsrWidget(el);
+      if (w === "freqcalc") freqCalc(el);
+      if (w === "quiz") quizWidget(el, t.quiz);
+      if (w === "keywords") keywordsWidget(el, t.keywords);
+    });
+  }
+
+  function openLightbox(img) {
+    if (!img.src) return;
+    const box = document.createElement("div");
+    box.className = "lightbox";
+    const cap = img.closest("figure") && img.closest("figure").querySelector("figcaption");
+    box.innerHTML = `<img src="${img.src}" alt="${esc(img.alt)}">${cap ? `<p>${cap.innerHTML}</p>` : ""}<button class="btn" aria-label="Close">Close</button>`;
+    const close = () => { box.remove(); document.removeEventListener("keydown", onKey); };
+    const onKey = e => { if (e.key === "Escape") close(); };
+    box.addEventListener("click", close);
+    document.addEventListener("keydown", onKey);
+    document.body.appendChild(box);
+  }
+
+  function fetchCheck(src, onMissing) {
+    if (location.protocol === "file:") { onMissing(); return; }
+    fetch(src, { method: "HEAD" }).then(r => { if (!r.ok) onMissing(); }).catch(onMissing);
+  }
+
+  /* ---------------- HISTORY & GENRES ---------------- */
+  function history() {
+    return { nav: "history", html: `
+<div class="wrap narrow">
+  ${crumbs([["#/", "Home"], [null, "History & genres"]])}
+  <h1>History &amp; genres</h1>
+  <p class="lead">Area of Study 3 and the genres for Component 3. You learn these through listening: what the technology was, and how it shaped the sound of the records.</p>
+  <h2>Five eras of recording technology</h2>
+  <div class="era-line">${S.eras.map(e => `<div class="era"><span class="d">${esc(e.dates)}</span><strong>${esc(e.title)}</strong>${statusPill(e.status)}</div>`).join("")}</div>
+  <h3>Across the eras</h3>
+  <div class="genre-grid">${S.crossEra.map(c => `<div class="genre">${esc(c.title)} ${statusPill(c.status)}</div>`).join("")}</div>
+  <h2>Genres</h2>
+  <p>One page per genre: typical instruments and sounds, production traits, which era it belongs to, and a listening list. Find the tracks on your own music app.</p>
+  <div class="genre-grid">${S.genres.map(g => `<div class="genre">${esc(g)} <span class="pill soon">Soon</span></div>`).join("")}</div>
+</div>` };
+  }
+
+  /* ---------------- EXAM ---------------- */
+  function examIndex() {
+    return { nav: "exam", html: `
+<div class="wrap narrow">
+  ${crumbs([["#/", "Home"], [null, "Exam skills"]])}
+  <h1>Exam &amp; coursework skills</h1>
+  <p class="lead">How to show what you know. These pages teach technique; the content itself is in the topic library.</p>
+  <div class="section-grid">${S.examPages.map(p => `<a class="tile" href="#/exam/${p.id}"><h3>${esc(p.title)}</h3><p>${esc(p.blurb)}</p><p style="margin-top:8px">${statusPill(p.status)}</p></a>`).join("")}</div>
+</div>` };
+  }
+
+  function examPage(id) {
+    const meta = S.examPages.find(p => p.id === id);
+    if (!meta) return { html: notFound() };
+    const pg = P["exam/" + id];
+    const head = `${crumbs([["#/", "Home"], ["#/exam", "Exam skills"], [null, meta.title]])}<h1>${esc(meta.title)}</h1>`;
+    if (!pg) return { nav: "exam", html: `<div class="wrap narrow">${head}<div class="soon-box"><h3 style="margin-top:0">This page is coming soon</h3><p style="margin:0">${esc(meta.blurb)}</p></div></div>` };
+    return { nav: "exam", html: `<div class="wrap narrow">${head}<p class="lead">${pg.lead}</p><div class="table-wrap">${pg.html}</div></div>` };
+  }
+
+  /* ---------------- GLOSSARY ---------------- */
+  function glossary() {
+    const all = [];
+    Object.keys(T).forEach(id => (T[id].keywords || []).forEach(k => all.push(Object.assign({ topic: id }, k))));
+    all.sort((a, b) => a.en.localeCompare(b.en));
+    return { nav: "glossary", html: `
+<div class="wrap narrow">
+  ${crumbs([["#/", "Home"], [null, "Glossary"]])}
+  <h1>Glossary</h1>
+  <p class="lead">Every key word on the site. <span class="kwt"><span class="use">USE</span></span> means you should use this word in your own answers.</p>
+  <input class="search" type="search" placeholder="Search, e.g. phantom" aria-label="Search the glossary">
+  <div class="table-wrap"><table class="data kwt"><thead><tr><th>Term</th><th>Meaning</th><th>Topic</th></tr></thead><tbody></tbody></table></div>
+  <p class="small">${all.length} terms so far. The glossary grows as each topic page is added.</p>
+</div>`, after: () => {
+      const tb = main.querySelector("tbody"), inp = main.querySelector(".search");
+      const draw = q => {
+        q = q.trim().toLowerCase();
+        const rows = all.filter(k => !q || (k.en + " " + k.def).toLowerCase().includes(q));
+        tb.innerHTML = rows.map(k => { const t = topicById(k.topic);
+          return `<tr><td>${esc(k.en)}${k.use ? `<span class="use">USE</span>` : ""}</td><td>${esc(k.def)}</td><td><a href="#/topic/${t.id}">${esc(t.title)}</a></td></tr>`; }).join("")
+          || `<tr><td colspan="3">No matches.</td></tr>`;
+      };
+      inp.addEventListener("input", () => draw(inp.value));
+      draw("");
+    } };
+  }
+
+  function notFound() {
+    return `<div class="wrap narrow"><h1>Page not found</h1><p><a href="#/">Go to the home page</a></p></div>`;
+  }
+
+  /* ==========================================================
+     WIDGETS
+     ========================================================== */
+
+  /* ---------- Quiz ---------- */
+  function quizWidget(el, questions) {
+    let order, i, score, answered;
+    const shuffle = a => { a = a.slice(); for (let k = a.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [a[k], a[j]] = [a[j], a[k]]; } return a; };
+    const start = () => { order = shuffle(questions); i = 0; score = 0; draw(); };
+    const draw = () => {
+      if (i >= order.length) {
+        const pct = Math.round(score / order.length * 100);
+        const msg = pct >= 80 ? "Excellent. You know this topic well." : pct >= 50 ? "Good start. Re-read the Learn sections for the questions you missed." : "Go back through the Learn section, then try again.";
+        el.innerHTML = `<div class="quiz"><div class="score"><div class="big">${score}/${order.length}</div><p>${msg}</p><button class="btn">Try again</button></div></div>`;
+        el.querySelector("button").onclick = start;
+        return;
+      }
+      const q = order[i]; answered = false;
+      const opts = q.options.map((o, k) => ({ o, k }));
+      el.innerHTML = `<div class="quiz">
+  <div class="quiz-top"><span>Question ${i + 1} of ${order.length}</span><span>Score: ${score}</span></div>
+  <div class="quiz-bar"><i style="width:${i / order.length * 100}%"></i></div>
+  <div class="q">${esc(q.q)}</div>
+  <div class="opts">${opts.map(x => `<button class="opt" data-k="${x.k}">${esc(x.o)}</button>`).join("")}</div>
+  <div class="fbz"></div>
+</div>`;
+      el.querySelectorAll(".opt").forEach(b => b.onclick = () => {
+        if (answered) return; answered = true;
+        const k = +b.dataset.k, ok = k === q.answer;
+        if (ok) score++;
+        el.querySelectorAll(".opt").forEach(x => { x.disabled = true; if (+x.dataset.k === q.answer) x.classList.add("right"); });
+        if (!ok) b.classList.add("wrong");
+        el.querySelector(".fbz").innerHTML = `<div class="fb ${ok ? "right" : "wrong"}"><strong>${ok ? "Correct." : "Not quite."}</strong> ${esc(q.explain)}</div>
+<div class="actions"><button class="btn">${i + 1 < order.length ? "Next question" : "See your score"}</button></div>`;
+        el.querySelector(".actions .btn").onclick = () => { i++; draw(); };
+      });
+    };
+    start();
+  }
+
+  /* ---------- Key words ---------- */
+  function keywordsWidget(el, words) {
+    let mode = "all";
+    const draw = () => {
+      const rows = words.filter(w => mode === "all" || (mode === "use" ? w.use : !w.use));
+      el.innerHTML = `
+<div class="kw-tabs" role="group" aria-label="Filter key words">
+  <button data-m="all" class="${mode === "all" ? "on" : ""}">All (${words.length})</button>
+  <button data-m="use" class="${mode === "use" ? "on" : ""}">Use in your answers (${words.filter(w => w.use).length})</button>
+  <button data-m="rec" class="${mode === "rec" ? "on" : ""}">Recognise (${words.filter(w => !w.use).length})</button>
+</div>
+<div class="table-wrap"><table class="data kwt"><thead><tr><th>Term</th><th>Meaning</th></tr></thead><tbody>
+${rows.map(w => `<tr><td>${esc(w.en)}${w.use ? `<span class="use">USE</span>` : ""}</td><td>${esc(w.def)}</td></tr>`).join("")}
+</tbody></table></div>`;
+      el.querySelectorAll("[data-m]").forEach(b => b.onclick = () => { mode = b.dataset.m; draw(); });
+    };
+    draw();
+  }
+
+  /* ---------- Polar pattern explorer ---------- */
+  function polarWidget(el) {
+    // r(θ) = |a + (1 − a)·cos θ|   (first-order pattern family)
+    const PATTERNS = {
+      cardioid: { name: "Cardioid", a: 0.5, text: "Picks up mostly from the front. Rejects sound from behind (180°). The most common pattern." },
+      hyper: { name: "Hypercardioid", a: 0.25, text: "A narrower front. Rejects most at about 110°, but has a small lobe at the back." },
+      fig8: { name: "Figure-of-8", a: 0, text: "Picks up front and back equally. Rejects the sides (90° and 270°)." },
+      omni: { name: "Omnidirectional", a: 1, text: "Picks up equally from every direction. No proximity effect." }
+    };
+    let pat = "cardioid", ang = 0;
+    const C = 150, R = 120;
+    const pt = (r, deg) => { const t = deg * Math.PI / 180; return [C + r * R * Math.sin(t), C - r * R * Math.cos(t)]; };
+    const resp = (a, deg) => Math.abs(a + (1 - a) * Math.cos(deg * Math.PI / 180));
+
+    el.className = "widget";
+    el.innerHTML = `<div class="polar">
+<svg viewBox="0 0 300 300" role="img" aria-label="Polar pattern diagram"></svg>
+<div>
+  <div class="seg">${Object.entries(PATTERNS).map(([k, p]) => `<button data-p="${k}">${p.name}</button>`).join("")}</div>
+  <p class="ptext"></p>
+  <label>Move the sound source around the microphone: <strong class="angv"></strong></label>
+  <input type="range" min="0" max="359" value="0" aria-label="Angle of the sound source">
+  <div class="readout"></div>
+</div></div>
+<p class="wcap">Front of the microphone = 0° (top). The orange dot is the sound source. Shapes are ideal patterns; real microphones vary with frequency.</p>`;
+    const svg = el.querySelector("svg");
+
+    const draw = () => {
+      const p = PATTERNS[pat];
+      let grid = "";
+      [0.25, 0.5, 0.75, 1].forEach(r => grid += `<circle cx="${C}" cy="${C}" r="${r * R}" fill="none" stroke="#e2ddd3"/>`);
+      for (let d = 0; d < 360; d += 30) { const [x, y] = pt(1, d); grid += `<line x1="${C}" y1="${C}" x2="${x}" y2="${y}" stroke="#eeeae2"/>`; }
+      [[0, "0°"], [90, "90°"], [180, "180°"], [270, "270°"]].forEach(([d, l]) => {
+        const [x, y] = pt(1.13, d); grid += `<text x="${x}" y="${y + 4}" text-anchor="middle" font-size="11" fill="#7a8794">${l}</text>`;
+      });
+      let path = "";
+      for (let d = 0; d <= 360; d += 2) { const [x, y] = pt(resp(p.a, d), d); path += (d ? "L" : "M") + x.toFixed(1) + " " + y.toFixed(1); }
+      // rear lobe in a different shade (where polarity is inverted)
+      const r = resp(p.a, ang), [sx, sy] = pt(1.0, ang), [hx, hy] = pt(r, ang);
+      svg.innerHTML = `${grid}
+<path d="${path}Z" fill="rgba(42,111,219,.14)" stroke="#2a6fdb" stroke-width="2.2"/>
+<rect x="${C - 6}" y="${C - 14}" width="12" height="28" rx="6" fill="#18212b"/>
+<line x1="${sx}" y1="${sy}" x2="${C}" y2="${C}" stroke="#e0592a" stroke-dasharray="3 3"/>
+<circle cx="${hx}" cy="${hy}" r="4" fill="#e0592a" opacity=".55"/>
+<circle cx="${sx}" cy="${sy}" r="8" fill="#e0592a"/>`;
+      el.querySelectorAll("[data-p]").forEach(b => b.classList.toggle("on", b.dataset.p === pat));
+      el.querySelector(".ptext").textContent = p.text;
+      el.querySelector(".angv").textContent = ang + "°";
+      const db = r < 0.01 ? null : 20 * Math.log10(r);
+      el.querySelector(".readout").innerHTML = db === null
+        ? `Null: almost silent<small>The microphone rejects sound from this direction.</small>`
+        : `${db >= -0.05 ? "0.0" : db.toFixed(1)} dB<small>${db > -1 ? "Full level: on-axis or close to it." : db > -6 ? "Slightly quieter than on-axis." : db > -15 ? "Much quieter: this sound is being rejected." : "Strongly rejected."}</small>`;
+    };
+    el.querySelectorAll("[data-p]").forEach(b => b.onclick = () => { pat = b.dataset.p; draw(); });
+    el.querySelector("input").oninput = e => { ang = +e.target.value; draw(); };
+    draw();
+  }
+
+  /* ---------- Frequency response graph (illustrative) ---------- */
+  function freqGraph(el) {
+    const W = 640, H = 240, L = 44, Rt = 16, Tp = 16, B = 34;
+    const fx = f => L + (Math.log10(f) - Math.log10(20)) / (Math.log10(20000) - Math.log10(20)) * (W - L - Rt);
+    const dy = d => Tp + (10 - d) / 25 * (H - Tp - B);  // +10 dB top, −15 dB bottom
+    // Illustrative shapes only
+    const flat = f => (f < 40 ? -3 * Math.log2(40 / f) : 0) + (f > 16000 ? -2 * Math.log2(f / 16000) : 0);
+    const vocal = f => {
+      let d = 0;
+      if (f < 150) d -= 6 * Math.log2(150 / f);                           // bass roll-off
+      d += 5 * Math.exp(-Math.pow(Math.log2(f / 5000) / 0.7, 2));          // presence peak
+      if (f > 12000) d -= 8 * Math.log2(f / 12000);                        // top-end roll-off
+      return Math.max(d, -15);
+    };
+    const line = fn => { let s = ""; for (let i = 0; i <= 200; i++) { const f = 20 * Math.pow(1000, i / 200); s += (i ? "L" : "M") + fx(f).toFixed(1) + " " + dy(fn(f)).toFixed(1); } return s; };
+    let g = "";
+    [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000].forEach(f => {
+      g += `<line x1="${fx(f)}" x2="${fx(f)}" y1="${Tp}" y2="${H - B}" stroke="#eeeae2"/><text x="${fx(f)}" y="${H - B + 16}" font-size="11" text-anchor="middle" fill="#7a8794">${f >= 1000 ? f / 1000 + "k" : f}</text>`;
+    });
+    [10, 5, 0, -5, -10, -15].forEach(d => {
+      g += `<line x1="${L}" x2="${W - Rt}" y1="${dy(d)}" y2="${dy(d)}" stroke="${d === 0 ? "#cfc8bb" : "#eeeae2"}"/><text x="${L - 6}" y="${dy(d) + 4}" font-size="11" text-anchor="end" fill="#7a8794">${d > 0 ? "+" + d : d}</text>`;
+    });
+    el.className = "widget";
+    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Two example frequency response curves" style="width:100%;height:auto">
+${g}
+<text x="${(W + L) / 2}" y="${H - 4}" font-size="11" text-anchor="middle" fill="#4a5866">Frequency (Hz)</text>
+<text x="12" y="${(H - B) / 2}" font-size="11" text-anchor="middle" fill="#4a5866" transform="rotate(-90 12 ${(H - B) / 2})">Level (dB)</text>
+<path d="${line(flat)}" fill="none" stroke="#2a6fdb" stroke-width="2.4"/>
+<path d="${line(vocal)}" fill="none" stroke="#e0592a" stroke-width="2.4"/>
+<text x="${fx(4800)}" y="${dy(6.4)}" font-size="11" text-anchor="middle" fill="#e0592a">presence peak</text>
+<text x="${fx(60)}" y="${dy(-10.5)}" font-size="11" fill="#e0592a">bass roll-off</text>
+</svg>
+<div class="legend"><span><i style="background:#2a6fdb"></i>Flat response (e.g. a studio condenser)</span><span><i style="background:#e0592a"></i>Shaped vocal response (e.g. a dynamic vocal mic)</span></div>
+<p class="wcap">Example shapes to show how to read the graph, not measurements of real microphones. Check the manufacturer's graph for a real model.</p>`;
+  }
+
+  /* ---------- Gain staging simulator ---------- */
+  function gainSim(el) {
+    const W = 640, H = 220, mid = H / 2, top = 20, amp = mid - top;   // 0 dBFS = top line
+    const NOISE_DB = -60;                                           // noise floor (exaggerated so it is visible)
+    let g = -18;
+    el.className = "widget";
+    el.innerHTML = `
+<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Waveform with clipping level and noise floor" style="width:100%;height:auto;background:#fbfaf7;border-radius:8px"></svg>
+<label style="display:block;font-size:.9rem;color:var(--ink-2);margin-top:10px">Preamp gain: move until the peaks sit in the green zone</label>
+<input type="range" min="-60" max="12" step="1" value="${g}" style="width:100%;accent-color:var(--accent)" aria-label="Preamp gain">
+<div class="readout"></div>
+<p class="wcap">A simplified picture. The noise floor is drawn much louder than in real life so that you can see it.</p>`;
+    const svg = el.querySelector("svg");
+    const lin = db => Math.pow(10, db / 20);
+    const draw = () => {
+      const a = lin(g), n = lin(NOISE_DB);
+      let p = "";
+      for (let x = 0; x <= W; x += 2) {
+        let v = a * Math.sin(x / W * Math.PI * 6) * (0.75 + 0.25 * Math.sin(x / W * Math.PI * 1.3));
+        v += n * (Math.sin(x * 12.9898) * 43758.5453 % 1);       // pseudo-random hiss
+        v = Math.max(-1, Math.min(1, v));                          // digital clipping at 0 dBFS
+        p += (x ? "L" : "M") + x + " " + (mid - v * amp).toFixed(1);
+      }
+      const yz = db => mid - lin(db) * amp;
+      svg.innerHTML = `
+<rect x="0" y="${yz(-6)}" width="${W}" height="${yz(-18) - yz(-6)}" fill="rgba(47,138,87,.10)"/>
+<rect x="0" y="${2 * mid - yz(-18)}" width="${W}" height="${yz(-18) - yz(-6)}" fill="rgba(47,138,87,.10)"/>
+<rect x="0" y="${mid - n * amp * 1.2}" width="${W}" height="${n * amp * 2.4}" fill="rgba(122,135,148,.25)"/>
+<line x1="0" x2="${W}" y1="${top}" y2="${top}" stroke="#c0392b" stroke-dasharray="5 4"/>
+<line x1="0" x2="${W}" y1="${H - top}" y2="${H - top}" stroke="#c0392b" stroke-dasharray="5 4"/>
+<text x="6" y="${top - 6}" font-size="11" fill="#c0392b">0 dBFS: clipping point</text>
+<text x="6" y="${yz(-6) + 13}" font-size="11" fill="#2f8a57">good peak level (−18 to −6 dBFS)</text>
+<text x="${W - 6}" y="${mid - n * amp * 1.2 - 4}" font-size="11" text-anchor="end" fill="#7a8794">noise floor</text>
+<path d="${p}" fill="none" stroke="${g > 0 ? "#c0392b" : "#2a6fdb"}" stroke-width="1.8"/>`;
+      const snr = g - NOISE_DB;
+      const [state, txt] = g > 0 ? ["Clipping", "The tops of the waveform are cut off. This distortion is recorded and cannot be removed. Turn the gain down."]
+        : g > -6 ? ["Too hot", "Very little headroom. A louder note could clip."]
+        : g >= -18 ? ["Good", "A strong signal well above the noise, with headroom for louder moments."]
+        : g >= -36 ? ["Too quiet", "When you turn this up later, the noise comes up with it."]
+        : ["Far too quiet", "The signal is close to the noise floor. Hiss will be clearly heard."];
+      el.querySelector(".readout").innerHTML = `${state} · peak ${g > 0 ? "0 (clipped)" : g} dBFS · signal-to-noise ${Math.max(0, snr)} dB<small>${txt}</small>`;
+    };
+    el.querySelector("input").oninput = e => { g = +e.target.value; draw(); };
+    draw();
+  }
+
+  /* ---------- EQ curve explorer ---------- */
+  function eqCurve(el) {
+    const TYPES = {
+      hpf: { name: "High-pass", uses: "f q", text: "Cuts everything below the cut-off frequency. Use it to remove rumble, handling noise and proximity effect." },
+      lpf: { name: "Low-pass", uses: "f q", text: "Cuts everything above the cut-off frequency. Use it to remove hiss or make a sound darker and more distant." },
+      lowshelf: { name: "Low shelf", uses: "f g", text: "Boosts or cuts everything below the frequency by the same amount, like a shelf." },
+      highshelf: { name: "High shelf", uses: "f g", text: "Boosts or cuts everything above the frequency. A small boost adds 'air' and brightness." },
+      bell: { name: "Bell (peak)", uses: "f g q", text: "Boosts or cuts a band around the centre frequency. Q sets how wide the band is." },
+      bpf: { name: "Band-pass", uses: "f q", text: "Lets only a band of frequencies through. A narrow band-pass sweep is how a wah-wah pedal works; a wide one gives a 'telephone' sound." }
+    };
+    let type = "bell", f = 1000, gdb = 6, q = 1;
+    const W = 640, H = 240, L = 44, R = 16, T = 16, B = 34, FS = 48000;
+    const fx = v => L + (Math.log10(v) - Math.log10(20)) / 3 * (W - L - R);
+    const dy = d => T + (18 - d) / 42 * (H - T - B);     // +18 to −24 dB
+    function coeffs() {                                   // RBJ audio EQ cookbook
+      const A = Math.pow(10, gdb / 40), w = 2 * Math.PI * f / FS, c = Math.cos(w), s = Math.sin(w), al = s / (2 * q);
+      const sq = 2 * Math.sqrt(A) * (s / (2 * 0.707));
+      switch (type) {
+        case "hpf": return [(1 + c) / 2, -(1 + c), (1 + c) / 2, 1 + al, -2 * c, 1 - al];
+        case "lpf": return [(1 - c) / 2, 1 - c, (1 - c) / 2, 1 + al, -2 * c, 1 - al];
+        case "bpf": return [al, 0, -al, 1 + al, -2 * c, 1 - al];
+        case "bell": return [1 + al * A, -2 * c, 1 - al * A, 1 + al / A, -2 * c, 1 - al / A];
+        case "lowshelf": return [A * ((A + 1) - (A - 1) * c + sq), 2 * A * ((A - 1) - (A + 1) * c), A * ((A + 1) - (A - 1) * c - sq), (A + 1) + (A - 1) * c + sq, -2 * ((A - 1) + (A + 1) * c), (A + 1) + (A - 1) * c - sq];
+        case "highshelf": return [A * ((A + 1) + (A - 1) * c + sq), -2 * A * ((A - 1) + (A + 1) * c), A * ((A + 1) + (A - 1) * c - sq), (A + 1) - (A - 1) * c + sq, 2 * ((A - 1) - (A + 1) * c), (A + 1) - (A - 1) * c - sq];
+      }
+    }
+    const mag = (k, v) => {
+      const [b0, b1, b2, a0, a1, a2] = k, w = 2 * Math.PI * v / FS;
+      const re = (x0, x1, x2) => x0 + x1 * Math.cos(w) + x2 * Math.cos(2 * w), im = (x1, x2) => -(x1 * Math.sin(w) + x2 * Math.sin(2 * w));
+      const num = Math.hypot(re(b0, b1, b2), im(b1, b2)), den = Math.hypot(re(a0, a1, a2), im(a1, a2));
+      return 20 * Math.log10(num / den);
+    };
+    el.className = "widget";
+    el.innerHTML = `
+<div class="seg">${Object.entries(TYPES).map(([k, t]) => `<button data-t="${k}">${t.name}</button>`).join("")}</div>
+<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="EQ curve" style="width:100%;height:auto"></svg>
+<p class="ptext" style="margin:8px 0"></p>
+<div class="eq-ctl" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px">
+  <label data-c="f">Frequency: <strong class="vf"></strong><input type="range" min="0" max="1000" aria-label="Frequency"></label>
+  <label data-c="g">Gain: <strong class="vg"></strong><input type="range" min="-18" max="18" step="0.5" aria-label="Gain"></label>
+  <label data-c="q">Q (width): <strong class="vq"></strong><input type="range" min="0" max="100" aria-label="Q"></label>
+</div>
+<p class="wcap">Frequency is on a logarithmic scale: each step to the right doubles or multiplies the frequency, just like octaves.</p>`;
+    el.querySelectorAll(".eq-ctl label").forEach(l => { l.style.cssText = "font-size:.88rem;color:var(--ink-2)"; l.querySelector("input").style.cssText = "width:100%;accent-color:var(--accent)"; });
+    const svg = el.querySelector("svg");
+    const fIn = el.querySelector("[data-c=f] input"), gIn = el.querySelector("[data-c=g] input"), qIn = el.querySelector("[data-c=q] input");
+    const toF = v => 20 * Math.pow(1000, v / 1000), fromF = x => 1000 * Math.log10(x / 20) / 3;
+    const toQ = v => 0.3 * Math.pow(40, v / 100), fromQ = x => 100 * Math.log(x / 0.3) / Math.log(40);
+    const fmtF = v => v >= 1000 ? (v / 1000).toFixed(v >= 10000 ? 0 : 1) + " kHz" : Math.round(v) + " Hz";
+    const draw = () => {
+      const t = TYPES[type], k = coeffs();
+      let grid = "";
+      [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000].forEach(v => grid += `<line x1="${fx(v)}" x2="${fx(v)}" y1="${T}" y2="${H - B}" stroke="#eeeae2"/><text x="${fx(v)}" y="${H - B + 16}" font-size="11" text-anchor="middle" fill="#7a8794">${v >= 1000 ? v / 1000 + "k" : v}</text>`);
+      [18, 12, 6, 0, -6, -12, -18, -24].forEach(d => grid += `<line x1="${L}" x2="${W - R}" y1="${dy(d)}" y2="${dy(d)}" stroke="${d === 0 ? "#cfc8bb" : "#eeeae2"}"/><text x="${L - 6}" y="${dy(d) + 4}" font-size="11" text-anchor="end" fill="#7a8794">${d > 0 ? "+" + d : d}</text>`);
+      let p = "";
+      for (let i = 0; i <= 300; i++) { const v = 20 * Math.pow(1000, i / 300); const d = Math.max(-24, Math.min(18, mag(k, v))); p += (i ? "L" : "M") + fx(v).toFixed(1) + " " + dy(d).toFixed(1); }
+      svg.innerHTML = `${grid}
+<text x="${(W + L) / 2}" y="${H - 4}" font-size="11" text-anchor="middle" fill="#4a5866">Frequency (Hz)</text>
+<text x="12" y="${(H - B) / 2}" font-size="11" text-anchor="middle" fill="#4a5866" transform="rotate(-90 12 ${(H - B) / 2})">Gain (dB)</text>
+<path d="${p}L${fx(20000)} ${dy(0)}L${fx(20)} ${dy(0)}Z" fill="rgba(224,89,42,.12)" stroke="none"/>
+<path d="${p}" fill="none" stroke="#e0592a" stroke-width="2.6"/>
+<circle cx="${fx(f)}" cy="${dy(Math.max(-24, Math.min(18, mag(k, f))))}" r="5" fill="#18212b"/>`;
+      el.querySelectorAll("[data-t]").forEach(b => b.classList.toggle("on", b.dataset.t === type));
+      el.querySelector(".ptext").textContent = t.text;
+      ["f", "g", "q"].forEach(c => el.querySelector(`[data-c=${c}]`).style.display = t.uses.includes(c) ? "" : "none");
+      el.querySelector(".vf").textContent = fmtF(f);
+      el.querySelector(".vg").textContent = (gdb > 0 ? "+" : "") + gdb + " dB";
+      el.querySelector(".vq").textContent = q.toFixed(2) + (q > 3 ? " (narrow)" : q < 0.8 ? " (wide)" : "");
+    };
+    fIn.value = fromF(f); gIn.value = gdb; qIn.value = fromQ(q);
+    fIn.oninput = () => { f = toF(+fIn.value); draw(); };
+    gIn.oninput = () => { gdb = +gIn.value; draw(); };
+    qIn.oninput = () => { q = toQ(+qIn.value); draw(); };
+    el.querySelectorAll("[data-t]").forEach(b => b.onclick = () => {
+      type = b.dataset.t;
+      if (type === "hpf") { f = 100; q = 0.707; } else if (type === "lpf") { f = 8000; q = 0.707; } else if (type === "bpf") { f = 1000; q = 1.5; }
+      else if (type === "lowshelf") { f = 150; gdb = 4; } else if (type === "highshelf") { f = 8000; gdb = 4; }
+      fIn.value = fromF(f); gIn.value = gdb; qIn.value = fromQ(q); draw();
+    });
+    draw();
+  }
+
+  /* ---------- Compressor transfer curve ---------- */
+  function compCurve(el) {
+    let th = -20, ratio = 4, knee = 0, input = -10;
+    const W = 340, H = 340, P = 40, lo = -60, hi = 0;
+    const X = d => P + (d - lo) / (hi - lo) * (W - P - 14), Y = d => H - P - (d - lo) / (hi - lo) * (H - P - 14);
+    const out = i => {                       // standard soft-knee formula
+      if (2 * (i - th) < -knee) return i;
+      if (knee > 0 && 2 * Math.abs(i - th) <= knee) return i + (1 / ratio - 1) * Math.pow(i - th + knee / 2, 2) / (2 * knee);
+      return th + (i - th) / ratio;
+    };
+    el.className = "widget";
+    el.innerHTML = `<div class="polar cc">
+<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Compressor input/output graph"></svg>
+<div class="cc-ctl">
+  <label>Threshold: <strong class="v-th"></strong><input type="range" min="-50" max="0" value="${th}" data-k="th"></label>
+  <label>Ratio: <strong class="v-ra"></strong><input type="range" min="0" max="7" value="3" data-k="ra"></label>
+  <label>Knee: <strong class="v-kn"></strong><input type="range" min="0" max="20" value="${knee}" data-k="kn"></label>
+  <label>Test input level: <strong class="v-in"></strong><input type="range" min="-60" max="0" value="${input}" data-k="in"></label>
+  <div class="readout"></div>
+</div></div>
+<p class="wcap">Input level along the bottom, output level up the side (dB). The grey diagonal is "no compression". Above the threshold the line bends: that is where gain reduction happens. Make-up gain is not shown.</p>`;
+    el.querySelectorAll(".cc-ctl label").forEach(l => { l.style.cssText = "display:block;font-size:.88rem;color:var(--ink-2);margin-bottom:6px"; l.querySelector("input").style.cssText = "width:100%;accent-color:var(--accent)"; });
+    const RATIOS = [1, 1.5, 2, 4, 8, 12, 20, Infinity];
+    const svg = el.querySelector("svg");
+    const draw = () => {
+      let g = "";
+      for (let d = lo; d <= hi; d += 10) g += `<line x1="${X(d)}" x2="${X(d)}" y1="${Y(lo)}" y2="${Y(hi)}" stroke="#eeeae2"/><line x1="${X(lo)}" x2="${X(hi)}" y1="${Y(d)}" y2="${Y(d)}" stroke="#eeeae2"/><text x="${X(d)}" y="${H - P + 16}" font-size="10" text-anchor="middle" fill="#7a8794">${d}</text><text x="${P - 6}" y="${Y(d) + 4}" font-size="10" text-anchor="end" fill="#7a8794">${d}</text>`;
+      let p = ""; for (let i = lo; i <= hi; i += 0.5) p += (i === lo ? "M" : "L") + X(i).toFixed(1) + " " + Y(Math.max(lo, out(i))).toFixed(1);
+      const o = out(input);
+      svg.innerHTML = `${g}
+<line x1="${X(lo)}" y1="${Y(lo)}" x2="${X(hi)}" y2="${Y(hi)}" stroke="#cfc8bb" stroke-dasharray="4 4"/>
+<line x1="${X(th)}" x2="${X(th)}" y1="${Y(lo)}" y2="${Y(hi)}" stroke="#2a6fdb" stroke-dasharray="3 3"/>
+<text x="${X(th) + 4}" y="${Y(hi) + 12}" font-size="10" fill="#2a6fdb">threshold</text>
+<path d="${p}" fill="none" stroke="#e0592a" stroke-width="2.6"/>
+<line x1="${X(input)}" x2="${X(input)}" y1="${Y(lo)}" y2="${Y(o)}" stroke="#18212b" stroke-dasharray="2 3"/>
+<line x1="${X(lo)}" x2="${X(input)}" y1="${Y(o)}" y2="${Y(o)}" stroke="#18212b" stroke-dasharray="2 3"/>
+<circle cx="${X(input)}" cy="${Y(o)}" r="5" fill="#18212b"/>
+<text x="${(W + P) / 2}" y="${H - 6}" font-size="11" text-anchor="middle" fill="#4a5866">Input (dB)</text>
+<text x="12" y="${(H - P) / 2}" font-size="11" text-anchor="middle" fill="#4a5866" transform="rotate(-90 12 ${(H - P) / 2})">Output (dB)</text>`;
+      el.querySelector(".v-th").textContent = th + " dB";
+      el.querySelector(".v-ra").textContent = ratio === Infinity ? "∞:1 (limiter)" : ratio + ":1";
+      el.querySelector(".v-kn").textContent = knee === 0 ? "hard (0 dB)" : "soft (" + knee + " dB)";
+      el.querySelector(".v-in").textContent = input + " dB";
+      const gr = input - o;
+      el.querySelector(".readout").innerHTML = `Output ${o.toFixed(1)} dB · gain reduction ${gr.toFixed(1)} dB<small>${gr < 0.05 ? "The input is below the threshold, so nothing happens." : `The input is ${input - th} dB over the threshold. At ${ratio === Infinity ? "∞:1" : ratio + ":1"}, only ${(input - th - gr).toFixed(1)} dB of that comes out.`}</small>`;
+    };
+    el.querySelectorAll("input").forEach(i => i.oninput = () => {
+      const v = +i.value, k = i.dataset.k;
+      if (k === "th") th = v; if (k === "ra") ratio = RATIOS[v]; if (k === "kn") knee = v; if (k === "in") input = v;
+      draw();
+    });
+    draw();
+  }
+
+  /* ---------- Delay time calculator ---------- */
+  function delayCalc(el) {
+    let bpm = 120;
+    el.className = "widget";
+    el.innerHTML = `<label style="font-size:.9rem;color:var(--ink-2)">Tempo: <strong class="v-bpm"></strong></label>
+<input type="range" min="60" max="180" value="${bpm}" style="width:100%;accent-color:var(--accent)" aria-label="Tempo in bpm">
+<div class="table-wrap"><table class="data"><thead><tr><th>Note value</th><th>Straight</th><th>Dotted (× 1.5)</th><th>Triplet (× ⅔)</th></tr></thead><tbody></tbody></table></div>
+<p class="wcap">One beat (a crotchet / quarter note) lasts 60 000 ÷ bpm milliseconds. Every other note value is a multiple of that.</p>`;
+    const NOTES = [["Semibreve (whole note)", 4], ["Minim (1/2)", 2], ["Crotchet (1/4)", 1], ["Quaver (1/8)", 0.5], ["Semiquaver (1/16)", 0.25]];
+    const draw = () => {
+      const beat = 60000 / bpm;
+      el.querySelector(".v-bpm").textContent = bpm + " bpm → one beat = " + beat.toFixed(1) + " ms";
+      el.querySelector("tbody").innerHTML = NOTES.map(([n, m]) => `<tr><td>${n}</td><td><strong>${(beat * m).toFixed(1)} ms</strong></td><td>${(beat * m * 1.5).toFixed(1)} ms</td><td>${(beat * m * 2 / 3).toFixed(1)} ms</td></tr>`).join("");
+    };
+    el.querySelector("input").oninput = e => { bpm = +e.target.value; draw(); };
+    draw();
+  }
+
+  /* ---------- Shared: labelled sliders ---------- */
+  function sliders(el, defs, onChange) {
+    el.querySelectorAll("[data-s]").forEach(inp => {
+      inp.style.cssText = "width:100%;accent-color:var(--accent)";
+      inp.closest("label").style.cssText = "display:block;font-size:.88rem;color:var(--ink-2);margin-bottom:6px";
+      inp.oninput = () => onChange(inp.dataset.s, +inp.value);
+    });
+  }
+
+  /* ---------- Audio file size calculator ---------- */
+  function fileSize(el) {
+    const RATES = [22050, 44100, 48000, 88200, 96000, 192000], BITS = [8, 16, 24, 32];
+    let r = 1, b = 1, ch = 2, min = 3;
+    el.className = "widget";
+    el.innerHTML = `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:4px 18px">
+<label>Sample rate: <strong class="v-r"></strong><input type="range" min="0" max="5" value="${r}" data-s="r"></label>
+<label>Bit depth: <strong class="v-b"></strong><input type="range" min="0" max="3" value="${b}" data-s="b"></label>
+<label>Channels: <strong class="v-c"></strong><input type="range" min="1" max="8" value="${ch}" data-s="c"></label>
+<label>Length: <strong class="v-m"></strong><input type="range" min="1" max="10" value="${min}" data-s="m"></label></div>
+<div class="readout"></div>
+<p class="wcap">Uncompressed (PCM, e.g. WAV or AIFF) size = sample rate × bit depth × channels × seconds ÷ 8 bytes. 1 MB = 1 000 000 bytes here.</p>`;
+    const draw = () => {
+      const sr = RATES[r], bd = BITS[b], secs = min * 60, bits = sr * bd * ch * secs, kbps = sr * bd * ch / 1000;
+      el.querySelector(".v-r").textContent = (sr / 1000) + " kHz";
+      el.querySelector(".v-b").textContent = bd + "-bit";
+      el.querySelector(".v-c").textContent = ch === 1 ? "1 (mono)" : ch === 2 ? "2 (stereo)" : ch;
+      el.querySelector(".v-m").textContent = min + " min";
+      el.querySelector(".readout").innerHTML = `${(bits / 8 / 1e6).toFixed(1)} MB<small>Bit rate ${kbps.toLocaleString("en-GB", { maximumFractionDigits: 1 })} kbps · dynamic range about ${Math.round(bd * 6.02)} dB · highest frequency (Nyquist) ${(sr / 2000).toLocaleString("en-GB", { maximumFractionDigits: 2 })} kHz. A 320 kbps MP3 of the same length is about ${(320000 * secs / 8 / 1e6).toFixed(1)} MB.</small>`;
+    };
+    sliders(el, null, (k, v) => { if (k === "r") r = v; if (k === "b") b = v; if (k === "c") ch = v; if (k === "m") min = v; draw(); });
+    draw();
+  }
+
+  /* ---------- Binary converter ---------- */
+  function binaryWidget(el) {
+    let bits = [0, 1, 0, 0, 0, 0, 0, 0];
+    el.className = "widget";
+    const draw = () => {
+      const val = bits.reduce((n, bt, i) => n + bt * Math.pow(2, 7 - i), 0);
+      el.innerHTML = `<p style="margin:0 0 8px;font-size:.9rem;color:var(--ink-2)">Click each bit to switch it on (1) or off (0).</p>
+<div style="display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px;text-align:center">
+${bits.map((bt, i) => `<div><div style="font-size:.78rem;color:var(--ink-3);font-family:var(--mono)">${Math.pow(2, 7 - i)}</div><button data-i="${i}" style="width:100%;aspect-ratio:1;max-width:60px;font:700 1.3rem var(--mono);border-radius:8px;border:1.5px solid ${bt ? "var(--accent)" : "var(--line-2)"};background:${bt ? "var(--accent)" : "#fff"};color:${bt ? "#fff" : "var(--ink)"};cursor:pointer">${bt}</button></div>`).join("")}
+</div>
+<div class="readout">${bits.join("")} = ${val}<small>${bits[0] ? "The first bit is 1: in a MIDI message this would be a <strong>status</strong> byte." : `The first bit is 0, so the value fits in 7 bits (0–127): the range of a MIDI <strong>data</strong> byte, such as a note number or velocity.`}</small></div>`;
+      el.querySelectorAll("[data-i]").forEach(b => b.onclick = () => { bits[+b.dataset.i] ^= 1; draw(); });
+    };
+    draw();
+  }
+
+  /* ---------- ADSR envelope ---------- */
+  function adsrWidget(el) {
+    let a = 20, d = 30, s = 60, r = 40;      // a, d, r: % of max time; s: % level
+    el.className = "widget";
+    el.innerHTML = `<svg viewBox="0 0 640 220" role="img" aria-label="ADSR envelope" style="width:100%;height:auto"></svg>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:4px 16px">
+<label>Attack <input type="range" min="0" max="100" value="${a}" data-s="a"></label>
+<label>Decay <input type="range" min="0" max="100" value="${d}" data-s="d"></label>
+<label>Sustain (level) <input type="range" min="0" max="100" value="${s}" data-s="s"></label>
+<label>Release <input type="range" min="0" max="100" value="${r}" data-s="r"></label></div>
+<p class="wcap">Attack, decay and release are <strong>times</strong>. Sustain is a <strong>level</strong>: it lasts as long as the key is held. Try a pluck (fast attack, short decay, zero sustain) and a pad (slow attack, high sustain, long release).</p>`;
+    const svg = el.querySelector("svg");
+    const draw = () => {
+      const L = 30, B = 190, T = 20, unit = 1.4, hold = 120;
+      const x1 = L + a * unit, x2 = x1 + d * unit, x3 = x2 + hold, x4 = x3 + r * unit, ys = B - (B - T) * s / 100;
+      svg.innerHTML = `<line x1="${L}" y1="${B}" x2="620" y2="${B}" stroke="#cfc8bb"/><line x1="${L}" y1="${T}" x2="${L}" y2="${B}" stroke="#cfc8bb"/>
+<rect x="${L}" y="${T}" width="${x1 - L}" height="${B - T}" fill="rgba(42,111,219,.07)"/><rect x="${x1}" y="${T}" width="${x2 - x1}" height="${B - T}" fill="rgba(224,89,42,.07)"/><rect x="${x2}" y="${T}" width="${x3 - x2}" height="${B - T}" fill="rgba(122,91,214,.07)"/><rect x="${x3}" y="${T}" width="${x4 - x3}" height="${B - T}" fill="rgba(122,135,148,.1)"/>
+<path d="M${L} ${B} L${x1} ${T} L${x2} ${ys} L${x3} ${ys} L${x4} ${B}" fill="none" stroke="#e0592a" stroke-width="3" stroke-linejoin="round"/>
+<text x="${(L + x1) / 2}" y="${B + 18}" font-size="12" text-anchor="middle" fill="#2a6fdb">A</text><text x="${(x1 + x2) / 2}" y="${B + 18}" font-size="12" text-anchor="middle" fill="#e0592a">D</text><text x="${(x2 + x3) / 2}" y="${B + 18}" font-size="12" text-anchor="middle" fill="#7a5bd6">S</text><text x="${(x3 + x4) / 2}" y="${B + 18}" font-size="12" text-anchor="middle" fill="#4a5866">R</text>
+<line x1="${x3}" y1="${T}" x2="${x3}" y2="${B}" stroke="#18212b" stroke-dasharray="3 3"/><text x="${x3 + 4}" y="${T + 10}" font-size="11" fill="#18212b">key released</text>
+<text x="${L + 4}" y="${B - 6}" font-size="11" fill="#18212b">key pressed</text>`;
+    };
+    sliders(el, null, (k, v) => { if (k === "a") a = v; if (k === "d") d = v; if (k === "s") s = v; if (k === "r") r = v; draw(); });
+    draw();
+  }
+
+  /* ---------- Frequency / period / wavelength ---------- */
+  function freqCalc(el) {
+    let f = 440;
+    el.className = "widget";
+    el.innerHTML = `<label>Frequency: <strong class="v-f"></strong><input type="range" min="0" max="1000" data-s="f"></label>
+<svg viewBox="0 0 640 120" role="img" aria-label="Waveform at the chosen frequency" style="width:100%;height:auto;background:#fbfaf7;border-radius:8px"></svg>
+<div class="readout"></div>
+<p class="wcap">Period T = 1 ÷ f. Wavelength λ = speed of sound ÷ f (about 343 m/s in air at room temperature). The picture shows 10 ms of the wave.</p>`;
+    const toF = v => 20 * Math.pow(1000, v / 1000);
+    el.querySelector("[data-s]").value = 1000 * Math.log10(f / 20) / 3;
+    const draw = () => {
+      const T = 1000 / f, lam = 343 / f;
+      el.querySelector(".v-f").textContent = f >= 1000 ? (f / 1000).toFixed(2) + " kHz" : Math.round(f) + " Hz";
+      const cycles = f * 0.01, n = Math.min(4000, Math.max(200, Math.round(cycles * 40)));
+      let p = ""; for (let i = 0; i <= n; i++) { const x = i / n * 640; p += (i ? "L" : "M") + x.toFixed(1) + " " + (60 - 45 * Math.sin(2 * Math.PI * cycles * i / n)).toFixed(1); }
+      el.querySelector("svg").innerHTML = `<line x1="0" x2="640" y1="60" y2="60" stroke="#e2ddd3"/><path d="${p}" fill="none" stroke="#2a6fdb" stroke-width="1.6"/>`;
+      el.querySelector(".readout").innerHTML = `T = ${T < 1 ? T.toFixed(3) : T.toFixed(2)} ms · λ = ${lam < 1 ? (lam * 100).toFixed(1) + " cm" : lam.toFixed(2) + " m"}<small>One octave higher is ${Math.round(f * 2)} Hz; one octave lower is ${Math.round(f / 2)} Hz.</small>`;
+    };
+    sliders(el, null, (k, v) => { f = toF(v); draw(); });
+    draw();
+  }
+
+  /* ---------------- START ---------------- */
+  document.querySelector(".menu-btn").addEventListener("click", e => {
+    const n = document.getElementById("nav"); n.classList.toggle("open");
+    e.currentTarget.setAttribute("aria-expanded", n.classList.contains("open"));
+  });
+  window.addEventListener("hashchange", router);
+  router();
+})();
