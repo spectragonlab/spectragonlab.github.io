@@ -343,3 +343,14 @@ html.locked .top, html.locked main, html.locked .foot, html.locked .skip { displ
 .lightbox p { color: #e8edf2; max-width: 760px; text-align: center; margin: 0; font-size: .95rem; }
 .polar.cc { grid-template-columns: 340px minmax(0, 1fr); }
 @media (max-width: 860px) { .polar.cc { grid-template-columns: minmax(0, 1fr); } .polar.cc svg { max-width: 340px; margin: 0 auto; } }
+
+/* History pages */
+a.era { display: block; color: inherit; text-decoration: none; }
+a.era:hover strong { color: var(--accent); }
+a.genre { color: inherit; text-decoration: none; }
+a.genre:hover { border-color: var(--accent); }
+.lcard.track .by { color: var(--ink-3); font-size: .9rem; margin-top: -4px; }
+.timeline { list-style: none; padding: 0; margin: 12px 0; border-left: 3px solid var(--line-2); }
+.timeline li { position: relative; padding: 2px 0 10px 18px; }
+.timeline li::before { content: ""; position: absolute; left: -8px; top: 8px; width: 11px; height: 11px; border-radius: 50%; background: var(--paper); border: 3px solid var(--accent); }
+.timeline .y { font-family: var(--mono); font-weight: 700; margin-right: 6px; }

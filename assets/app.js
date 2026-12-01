@@ -9,6 +9,9 @@
   const S = window.SITE;
   const T = window.TOPICS;
   const P = window.PAGES;
+  const H = window.HISTORY = window.HISTORY || {};
+  const histItems = () => S.eras.concat(S.crossEra);
+  const histById = id => histItems().find(e => e.id === id);
   const main = document.getElementById("main");
   const GROUP_COLOUR = { A: "var(--a)", B: "var(--b)", C: "var(--c)", D: "var(--d)" };
 
@@ -24,6 +27,7 @@
     [/^\/topics$/, topicLibrary],
     [/^\/topic\/([\w-]+)$/, m => topicPage(m[1])],
     [/^\/history$/, history],
+    [/^\/history\/([\w-]+)$/, m => historyPage(m[1])],
     [/^\/exam$/, examIndex],
     [/^\/exam\/([\w-]+)$/, m => examPage(m[1])],
     [/^\/glossary$/, glossary]
@@ -144,28 +148,49 @@ ${crumbs([["#/", "Home"], ["#/topics", "Topics"], [null, `${g.id}. ${g.title}`]]
 </div>` };
     }
 
+    return buildPage(t, "#/topic/" + id, head, "topics");
+  }
+
+  /* Shared layout for topic and history pages */
+  function buildPage(t, base, head, nav) {
     const secs = [];
     const add = (key, title, body) => { if (body) secs.push({ key, title, body }); };
 
     add("learn", "Learn", t.learn && t.learn.map(s => `<div class="sub" id="learn-${s.id}"><h3>${esc(s.title)}</h3>${s.html}</div>`).join(""));
     add("logic", "In Logic", t.logic && t.logic.length && t.logic.map(l => `
 <div class="logic"><h3>${esc(l.title)}</h3><ol>${l.steps.map(s => `<li>${s}</li>`).join("")}</ol>${l.note ? `<p class="note">${l.note}</p>` : ""}</div>`).join(""));
+    add("listen", "Listen", t.tracks && t.tracks.length && `<p class="small">Find these recordings on your own music app. Listen with good headphones.</p><div class="listen-grid">${t.tracks.map(a => `
+<div class="lcard track"><h4>${esc(a.title)}</h4><p class="by">${esc(a.artist)} · ${esc(a.year)}</p><p class="lf"><strong>Listen for:</strong> ${a.listenFor}</p></div>`).join("")}</div>`);
     add("listen", "Listen", t.listen && t.listen.length && `<div class="listen-grid">${t.listen.map(a => `
 <div class="lcard"><h4>${esc(a.title)}</h4><p>${esc(a.what)}</p><p class="lf"><strong>Listen for:</strong> ${esc(a.listenFor)}</p>
 <audio controls preload="none" src="${esc(a.file)}" data-missing="1"></audio></div>`).join("")}</div>`);
     add("check", "Check", t.quiz && `<div data-widget="quiz"></div>`);
     add("words", "Key words", t.keywords && `<div data-widget="keywords"></div>`);
     add("exam", "In the exam", t.exam);
-    add("year2", "Year 2: going further", t.year2 && t.year2.map(s => `<div class="sub"><h3>${esc(s.title)}</h3>${s.html}</div>`).join(""));
+    add("year2", t.year2Title || "Year 2: going further", t.year2 && t.year2.map(s => `<div class="sub"><h3>${esc(s.title)}</h3>${s.html}</div>`).join(""));
 
-    const toc = `<nav class="toc" aria-label="On this page"><ol>${secs.map((s, i) => `<li><a href="#/topic/${id}" data-jump="sec-${s.key}"><span class="n">${i + 1}</span>${esc(s.title)}</a></li>`).join("")}</ol></nav>`;
+    const toc = `<nav class="toc" aria-label="On this page"><ol>${secs.map((s, i) => `<li><a href="${base}" data-jump="sec-${s.key}"><span class="n">${i + 1}</span>${esc(s.title)}</a></li>`).join("")}</ol></nav>`;
     const body = secs.map((s, i) => `<section class="tsec" id="sec-${s.key}"><h2><span class="n">${i + 1}</span>${esc(s.title)}</h2>${s.body}</section>`).join("");
 
-    return { nav: "topics", html: `
+    return { nav, html: `
 <div class="wrap">${head}
   ${t.lead ? `<p class="lead" style="margin-top:16px">${t.lead}</p>` : ""}
   <div class="topic-layout">${toc}<div class="tbody">${body}</div></div>
 </div>`, after: () => wireTopic(t) };
+  }
+
+  function historyPage(id) {
+    const meta = histById(id);
+    if (!meta) return { html: notFound() };
+    const t = H[id];
+    const head = `
+${crumbs([["#/", "Home"], ["#/history", "History & genres"], [null, meta.title]])}
+<div class="topic-head">
+  <h1>${esc(meta.title)}</h1>
+  <div class="tags">${meta.dates ? `<span class="pill">${esc(meta.dates)}</span>` : ""}<span class="pill cmp">C3</span><span class="pill cmp">C4</span></div>
+</div>`;
+    if (!t) return { nav: "history", html: `<div class="wrap narrow">${head}<div class="soon-box"><h3 style="margin-top:0">This page is coming soon</h3></div></div>` };
+    return buildPage(t, "#/history/" + id, head, "history");
   }
 
   function wireTopic(t) {
@@ -246,9 +271,9 @@ ${crumbs([["#/", "Home"], ["#/topics", "Topics"], [null, `${g.id}. ${g.title}`]]
   <h1>History &amp; genres</h1>
   <p class="lead">Area of Study 3 and the genres for Component 3. You learn these through listening: what the technology was, and how it shaped the sound of the records.</p>
   <h2>Five eras of recording technology</h2>
-  <div class="era-line">${S.eras.map(e => `<div class="era"><span class="d">${esc(e.dates)}</span><strong>${esc(e.title)}</strong>${statusPill(e.status)}</div>`).join("")}</div>
+  <div class="era-line">${S.eras.map(e => `<a class="era" href="#/history/${e.id}"><span class="d">${esc(e.dates)}</span><strong>${esc(e.title)}</strong>${statusPill(e.status)}</a>`).join("")}</div>
   <h3>Across the eras</h3>
-  <div class="genre-grid">${S.crossEra.map(c => `<div class="genre">${esc(c.title)} ${statusPill(c.status)}</div>`).join("")}</div>
+  <div class="genre-grid">${S.crossEra.map(c => `<a class="genre" href="#/history/${c.id}">${esc(c.title)} ${statusPill(c.status)}</a>`).join("")}</div>
   <h2>Genres</h2>
   <p>One page per genre: typical instruments and sounds, production traits, which era it belongs to, and a listening list. Find the tracks on your own music app.</p>
   <div class="genre-grid">${S.genres.map(g => `<div class="genre">${esc(g)} <span class="pill soon">Soon</span></div>`).join("")}</div>
@@ -279,6 +304,7 @@ ${crumbs([["#/", "Home"], ["#/topics", "Topics"], [null, `${g.id}. ${g.title}`]]
   function glossary() {
     const all = [];
     Object.keys(T).forEach(id => (T[id].keywords || []).forEach(k => all.push(Object.assign({ topic: id }, k))));
+    Object.keys(H).forEach(id => (H[id].keywords || []).forEach(k => all.push(Object.assign({ hist: id }, k))));
     all.sort((a, b) => a.en.localeCompare(b.en));
     return { nav: "glossary", html: `
 <div class="wrap narrow">
@@ -293,8 +319,9 @@ ${crumbs([["#/", "Home"], ["#/topics", "Topics"], [null, `${g.id}. ${g.title}`]]
       const draw = q => {
         q = q.trim().toLowerCase();
         const rows = all.filter(k => !q || (k.en + " " + k.def).toLowerCase().includes(q));
-        tb.innerHTML = rows.map(k => { const t = topicById(k.topic);
-          return `<tr><td>${esc(k.en)}${k.use ? `<span class="use">USE</span>` : ""}</td><td>${esc(k.def)}</td><td><a href="#/topic/${t.id}">${esc(t.title)}</a></td></tr>`; }).join("")
+        tb.innerHTML = rows.map(k => { const t = k.hist ? Object.assign({ id: k.hist }, histById(k.hist)) : topicById(k.topic);
+          const href = k.hist ? "#/history/" + k.hist : "#/topic/" + t.id;
+          return `<tr><td>${esc(k.en)}${k.use ? `<span class="use">USE</span>` : ""}</td><td>${esc(k.def)}</td><td><a href="${href}">${esc(t.title)}</a></td></tr>`; }).join("")
           || `<tr><td colspan="3">No matches.</td></tr>`;
       };
       inp.addEventListener("input", () => draw(inp.value));
