@@ -475,3 +475,15 @@ a.pill:hover { background: var(--accent-soft); color: var(--ink); }
 .mic-uses { margin: 10px 0 20px; }
 .mic-nav { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 36px; padding-top: 14px; border-top: 1px solid #e6dfd2; }
 @media (max-width: 760px) { .mic-head, .mic-graphs { grid-template-columns: 1fr; } .mic-photo { min-height: 200px; } }
+
+/* ---------- Studio ---------- */
+.chain { list-style: none; padding: 0; margin: 14px 0 22px; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; counter-reset: none; }
+.chain li a { display: grid; gap: 3px; height: 100%; box-sizing: border-box; padding: 10px 12px 12px; background: #fff; border: 1px solid #e6dfd2; border-radius: 10px; text-decoration: none; color: inherit; position: relative; }
+.chain li a:hover { border-color: var(--accent, #d65a31); }
+.chain-n { width: 22px; height: 22px; border-radius: 50%; background: var(--accent, #d65a31); color: #fff; font-size: .75rem; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+.studio-jump { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }
+.studio-jump a { cursor: pointer; }
+.studio-cat { margin-top: 34px; }
+.callout.try { border-color: var(--accent, #d65a31); background: #fbf0ea; }
+.callout.try .small { display: block; margin-top: 6px; }
+.btn { display: inline-block; background: var(--console, #1f2a33); color: #fff; text-decoration: none; padding: 9px 16px; border-radius: 8px; font-weight: 600; }

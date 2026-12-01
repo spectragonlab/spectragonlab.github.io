@@ -37,6 +37,8 @@
     [/^\/practice$/, () => practicePage(null)],
     [/^\/practice\/((?:topic|history|genre)\/[\w-]+)$/, m => practicePage(m[1])],
     [/^\/teacher$/, teacherPage],
+    [/^\/studio$/, studioPage],
+    [/^\/gear\/([\w-]+)$/, m => gearPage(m[1])],
     [/^\/mics$/, micLibrary],
     [/^\/mic\/([\w-]+)$/, m => micPage(m[1])]
   ];
@@ -1071,6 +1073,96 @@ ${bits.map((bt, i) => `<div><div style="font-size:.78rem;color:var(--ink-3);font
 
 
 
+
+  /* ==========================================================
+     STUDIO  (#/studio and #/gear/:id)
+     Data: content/studio/gear.js (window.GEAR, window.GEAR_CATS)
+     ========================================================== */
+  function gearDrawing(shape) {
+    const b = `class="md-body"`, g = `class="md-grille"`, d = `class="md-dot"`, l = `class="md-line"`;
+    const knobs = (x0, y, n, gap) => Array.from({ length: n }, (_, i) => `<circle cx="${x0 + i * gap}" cy="${y}" r="7" ${g}/>`).join("");
+    const keys = (x0, y, w, n) => Array.from({ length: n }, (_, i) => `<rect x="${x0 + i * (w / n)}" y="${y}" width="${w / n - 2}" height="40" rx="2" fill="#fff" stroke="#6c7780"/>`).join("");
+    const S = {
+      cable: `<path d="M30 140 C 80 60, 120 220, 170 140" ${l}/><rect x="10" y="128" width="26" height="24" rx="4" ${b}/><rect x="164" y="128" width="26" height="24" rx="4" ${b}/><circle cx="18" cy="140" r="3" ${d}/>`,
+      interface: `<rect x="25" y="105" width="150" height="70" rx="12" fill="#c0392b"/>${knobs(52, 140, 3, 34)}<circle cx="152" cy="140" r="12" ${g}/>`,
+      mixer: `<rect x="15" y="70" width="170" height="140" rx="8" ${b}/>${[0, 1, 2, 3, 4, 5].map(i => `<circle cx="${35 + i * 26}" cy="95" r="6" ${g}/><circle cx="${35 + i * 26}" cy="118" r="6" ${g}/><rect x="${32 + i * 26}" y="140" width="6" height="55" rx="2" ${g}/><rect x="${29 + i * 26}" y="${160 - i * 4}" width="12" height="8" rx="2" ${d}/>`).join("")}`,
+      rack: `<rect x="10" y="115" width="180" height="50" rx="4" ${b}/>${knobs(40, 140, 4, 28)}<rect x="150" y="125" width="30" height="20" rx="3" fill="#f3e7c4"/><circle cx="18" cy="122" r="3" ${g}/><circle cx="182" cy="122" r="3" ${g}/>`,
+      dibox: `<rect x="55" y="95" width="90" height="90" rx="10" fill="#5a6b7a"/><circle cx="80" cy="120" r="8" ${g}/><circle cx="120" cy="120" r="8" ${g}/><rect x="85" y="150" width="30" height="16" rx="3" ${g}/>`,
+      monitor: `<rect x="55" y="50" width="90" height="170" rx="8" ${b}/><circle cx="100" cy="85" r="14" ${g}/><circle cx="100" cy="155" r="36" fill="#f2f2f2" stroke="#9aa5ae" stroke-width="3"/><circle cx="100" cy="155" r="10" ${g}/>`,
+      headphones: `<path d="M50 160 C 50 70, 150 70, 150 160" fill="none" stroke="#3a4650" stroke-width="10"/><rect x="34" y="145" width="30" height="55" rx="12" ${b}/><rect x="136" y="145" width="30" height="55" rx="12" ${b}/>`,
+      synthbox: `<rect x="15" y="95" width="170" height="90" rx="8" fill="#2f3a44"/>${knobs(35, 120, 6, 26)}${knobs(35, 155, 6, 26)}`,
+      synthkeys: `<rect x="10" y="90" width="180" height="100" rx="8" ${b}/>${knobs(30, 112, 6, 28)}${keys(20, 135, 160, 14)}`,
+      volca: `<rect x="35" y="95" width="130" height="90" rx="6" fill="#1f2a33"/>${knobs(55, 115, 4, 30)}${[0, 1, 2, 3, 4, 5, 6, 7].map(i => `<rect x="${47 + i * 14}" y="150" width="10" height="18" rx="2" fill="${i % 4 ? "#9aa5ae" : "#d65a31"}"/>`).join("")}`,
+      pads: `<rect x="40" y="70" width="120" height="140" rx="8" ${b}/>${[0, 1, 2, 3].map(r => [0, 1, 2, 3].map(c => `<rect x="${56 + c * 23}" y="${110 + r * 23}" width="19" height="19" rx="3" ${g}/>`).join("")).join("")}<rect x="56" y="82" width="88" height="16" rx="2" fill="#a7d1c0"/>`,
+      controller: `<rect x="10" y="100" width="180" height="85" rx="8" ${b}/>${[0, 1, 2, 3].map(i => `<rect x="${22 + i * 20}" y="110" width="16" height="16" rx="3" ${g}/>`).join("")}${knobs(120, 118, 3, 22)}${keys(20, 138, 160, 15)}`,
+      amp: `<rect x="35" y="60" width="130" height="150" rx="8" ${b}/><rect x="45" y="70" width="110" height="20" rx="3" fill="#e9e1cf"/><rect x="45" y="98" width="110" height="102" rx="4" fill="#5c5446"/><circle cx="100" cy="149" r="38" fill="#3e372c"/>`
+    };
+    return `<svg viewBox="0 0 200 280" class="mic-draw" role="img" aria-label="Drawing of the equipment type">${S[shape] || S.rack}</svg>`;
+  }
+
+  function gearPhoto(gr, cls) {
+    return gr.photo ? `<figure class="${cls}"><img data-src="${esc(gr.photo)}" alt="${esc((gr.maker ? gr.maker + " " : "") + gr.name)}">${gr.credit ? `<figcaption>${esc(gr.credit)}</figcaption>` : ""}</figure>` : `<div class="${cls} drawn">${gearDrawing(gr.shape)}<span class="small">Photo coming soon</span></div>`;
+  }
+
+  const gearTitle = gr => (gr.maker && !/^e\.g\./.test(gr.maker) ? gr.maker + " " : "") + gr.name;
+
+  function signalChainSVG() {
+    const steps = [["Source", "Voice, instrument, amp", "#/gear/amps"], ["Mic or DI", "Changes sound or instrument level to mic level", "#/mics"], ["Cable", "Balanced XLR", "#/gear/cables"], ["Preamp", "Gain to line level; 48V; pad; HPF", "#/gear/scarlett-4i4"], ["Processing", "Optional: compressor, EQ", "#/gear/studio-channel"], ["A/D converter", "Analogue to digital", "#/topic/digital-audio"], ["DAW", "Record, edit, mix in Logic", "#/topic/studio-signal-flow"], ["D/A converter", "Digital to analogue", "#/topic/digital-audio"], ["Monitors and headphones", "Hear the result", "#/gear/yamaha-hs"]];
+    return `<ol class="chain">${steps.map(([t, d, h], i) => `<li><a href="${h}"><span class="chain-n">${i + 1}</span><strong>${t}</strong><span class="small">${d}</span></a></li>`).join("")}</ol>`;
+  }
+
+  function studioPage() {
+    const G = window.GEAR || [], C = window.GEAR_CATS || [], M = window.MICS || [];
+    const card = gr => `<a class="mic-card" href="#/gear/${gr.id}">${gearPhoto(gr, "mic-thumb")}<div class="mic-card-body"><strong>${esc(gearTitle(gr))}</strong><span class="small">${esc(gr.summary)}</span></div></a>`;
+    const html = `
+<div class="wrap">
+  ${crumbs([["#/", "Home"], [null, "Studio"]])}
+  <h1>Studio</h1>
+  <p class="lead">The equipment you will find in most studios: what each piece does, how to use it, and how it connects to the theory. Each page ends with a short practical task.</p>
+  <h2>The signal chain</h2>
+  <p>Every recording follows the same path. Click a step for more detail.</p>
+  ${signalChainSVG()}
+  <nav class="studio-jump">${C.map(c => `<a href="${c.href || "#/studio"}" ${c.href ? "" : `data-jump="cat-${c.id}"`} class="pill">${esc(c.title)}</a>`).join(" ")}</nav>
+  ${C.map(c => {
+    if (c.id === "mics") return `<section class="studio-cat" id="cat-mics"><h2>${esc(c.title)}</h2><p>${esc(c.blurb)}</p><p><a class="btn" href="#/mics">Open the microphone library (${M.length} mics) →</a></p></section>`;
+    const items = G.filter(gr => gr.cat === c.id); if (!items.length) return "";
+    return `<section class="studio-cat" id="cat-${c.id}"><h2>${esc(c.title)}</h2><p>${esc(c.blurb)}</p><div class="mic-grid">${items.map(card).join("")}</div></section>`;
+  }).join("")}
+</div>`;
+    return { nav: "studio", html, after: () => wireTopic({}) };
+  }
+
+  function gearPage(id) {
+    const G = window.GEAR || [], C = window.GEAR_CATS || [], gr = G.find(x => x.id === id);
+    if (!gr) return { html: notFound() };
+    const cat = C.find(c => c.id === gr.cat) || { title: "" };
+    const same = G.filter(x => x.cat === gr.cat), i = same.indexOf(gr), prev = same[(i - 1 + same.length) % same.length], next = same[(i + 1) % same.length];
+    const list = (t, arr, cls = "") => arr && arr.length ? `<div class="callout ${cls}"><strong>${t}</strong><ul>${arr.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>` : "";
+    const html = `
+<div class="wrap">
+  ${crumbs([["#/", "Home"], ["#/studio", "Studio"], [null, gearTitle(gr)]])}
+  <div class="mic-head">
+    ${gearPhoto(gr, "mic-photo")}
+    <div>
+      <p class="mic-maker">${esc(gr.maker || cat.title)}${gr.maker ? " · " + esc(cat.title) : ""}</p>
+      <h1>${esc(gr.name)}</h1>
+      <p class="lead">${esc(gr.summary)}</p>
+      ${gr.specs && gr.specs.length ? `<div class="table-wrap"><table class="data mic-facts"><tbody>${gr.specs.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join("")}</tbody></table></div>` : ""}
+    </div>
+  </div>
+  <h2>How it works</h2>
+  ${gr.how}
+  ${gr.controls && gr.controls.length ? `<h2>Controls</h2><div class="table-wrap"><table class="data"><thead><tr><th>Control</th><th>What it does</th></tr></thead><tbody>${gr.controls.map(([k, v]) => `<tr><td><strong>${esc(k)}</strong></td><td>${esc(v)}</td></tr>`).join("")}</tbody></table></div>` : ""}
+  ${gr.history ? `<h2>History</h2><p>${esc(gr.history)}</p>` : ""}
+  ${(gr.good && gr.good.length) || (gr.watch && gr.watch.length) ? `<div class="two-col mic-uses">${list("Good for", gr.good, "good")}${list("Watch out for", gr.watch)}</div>` : ""}
+  ${gr.try ? `<div class="callout try"><strong>Try it:</strong> ${esc(gr.try)} <span class="small">Ask yourself: what did I change, what happened to the sound, and why?</span></div>` : ""}
+  ${gr.logic ? `<h2>In Logic Pro</h2><p>${esc(gr.logic)}</p>` : ""}
+  ${gr.links && gr.links.length ? `<h2>See also</h2><p>${gr.links.map(([h, t]) => `<a class="pill" href="${h}">${esc(t)}</a>`).join(" ")}</p>` : ""}
+  ${same.length > 1 ? `<p class="mic-nav"><a href="#/gear/${prev.id}">← ${esc(gearTitle(prev))}</a><a href="#/studio">All studio equipment</a><a href="#/gear/${next.id}">${esc(gearTitle(next))} →</a></p>` : `<p class="mic-nav"><a href="#/studio">← All studio equipment</a></p>`}
+</div>`;
+    return { nav: "studio", html, after: () => wireTopic({}) };
+  }
+
   /* ==========================================================
      MICROPHONE LIBRARY  (#/mics and #/mic/:id)
      Data: content/mics/mics.js (window.MICS, window.MIC_LABELS)
@@ -1141,19 +1233,19 @@ ${bits.map((bt, i) => `<div><div style="font-size:.78rem;color:var(--ink-3);font
     const guide = [["Kick drum", "kick"], ["Snare", "snare"], ["Toms", "toms"], ["Hi-hat", "hihat"], ["Drum overheads", "overheads"], ["Electric guitar amp", "guitar-amp"], ["Bass", "bass"], ["Acoustic guitar", "acoustic-guitar"], ["Studio vocals", "vocals"], ["Live vocals", "live"], ["Piano", "piano"], ["Brass", "brass"], ["Speech / podcast", "speech"], ["Film dialogue", "film"]];
     const html = `
 <div class="wrap">
-  ${crumbs([["#/", "Home"], [null, "Microphones"]])}
+  ${crumbs([["#/", "Home"], ["#/studio", "Studio"], [null, "Microphones"]])}
   <h1>Microphone library</h1>
   <p class="lead">Classic and everyday studio microphones: how they work, how they sound and what to use them for. Open a mic for its polar pattern, frequency response and tips. For the theory, see the <a href="#/topic/microphones">Microphones</a> topic.</p>
   <div class="mic-filters">
     <input type="search" class="mic-search" placeholder="Search, e.g. SM57 or vocals" aria-label="Search microphones">
-    <div class="chips" role="group" aria-label="Type">${["all", "school", "dynamic", "condenser", "ribbon"].map(t => `<button class="chip ${t === "all" ? "on" : ""}" data-type="${t}">${t === "all" ? "All mics" : t === "school" ? "In our studio" : L.type[t]}</button>`).join("")}</div>
+    <div class="chips" role="group" aria-label="Type">${["all", "dynamic", "condenser", "ribbon"].map(t => `<button class="chip ${t === "all" ? "on" : ""}" data-type="${t}">${t === "all" ? "All mics" : L.type[t]}</button>`).join("")}</div>
     <div class="chips" role="group" aria-label="Good for"><button class="chip on" data-use="all">Any use</button>${uses.map(u => `<button class="chip" data-use="${u}">${esc(L.uses[u])}</button>`).join("")}</div>
   </div>
-  <div class="mic-grid">${M.slice().sort((a, b) => (b.school ? 1 : 0) - (a.school ? 1 : 0)).map(m => `
-    <a class="mic-card" href="#/mic/${m.id}" data-type="${m.type}" data-school="${m.school ? 1 : 0}" data-uses="${(m.uses || []).join(" ")}" data-text="${esc((m.maker + " " + m.name + " " + (m.good || []).join(" ")).toLowerCase())}">
+  <div class="mic-grid">${M.map(m => `
+    <a class="mic-card" href="#/mic/${m.id}" data-type="${m.type}" data-uses="${(m.uses || []).join(" ")}" data-text="${esc((m.maker + " " + m.name + " " + (m.good || []).join(" ")).toLowerCase())}">
       ${micPhoto(m, "mic-thumb")}
       <div class="mic-card-body"><strong>${esc(m.maker)} ${esc(m.name)}</strong>
-      <span class="mic-tags"><span class="pill t-${m.type}">${L.type[m.type]}${m.size ? " · " + esc(m.size) : ""}</span><span class="pill">${esc(L.pattern[m.patterns[0]] || m.patterns[0])}${m.patterns.length > 1 ? " +" + (m.patterns.length - 1) : ""}</span>${m.school ? `<span class="pill ready">In our studio</span>` : ""}</span>
+      <span class="mic-tags"><span class="pill t-${m.type}">${L.type[m.type]}${m.size ? " · " + esc(m.size) : ""}</span><span class="pill">${esc(L.pattern[m.patterns[0]] || m.patterns[0])}${m.patterns.length > 1 ? " +" + (m.patterns.length - 1) : ""}</span></span>
       <span class="small">${esc((m.good || []).slice(0, 3).join(" · "))}</span></div>
     </a>`).join("")}</div>
   <p class="mic-none small" hidden>No microphones match. Try another filter.</p>
@@ -1168,7 +1260,7 @@ ${bits.map((bt, i) => `<div><div style="font-size:.78rem;color:var(--ink-3);font
       let type = "all", use = "all";
       const apply = () => {
         const q = main.querySelector(".mic-search").value.trim().toLowerCase(); let n = 0;
-        main.querySelectorAll(".mic-card").forEach(c => { const ok = (type === "all" || (type === "school" ? c.dataset.school === "1" : c.dataset.type === type)) && (use === "all" || c.dataset.uses.split(" ").includes(use)) && (!q || c.dataset.text.includes(q)); c.hidden = !ok; if (ok) n++; });
+        main.querySelectorAll(".mic-card").forEach(c => { const ok = (type === "all" || c.dataset.type === type) && (use === "all" || c.dataset.uses.split(" ").includes(use)) && (!q || c.dataset.text.includes(q)); c.hidden = !ok; if (ok) n++; });
         main.querySelector(".mic-none").hidden = n > 0;
       };
       main.querySelectorAll("[data-type].chip").forEach(b => b.onclick = () => { type = b.dataset.type; main.querySelectorAll("[data-type].chip").forEach(x => x.classList.toggle("on", x === b)); apply(); });
@@ -1176,7 +1268,7 @@ ${bits.map((bt, i) => `<div><div style="font-size:.78rem;color:var(--ink-3);font
       main.querySelector(".mic-search").oninput = apply;
       wireTopic({});
     };
-    return { nav: "mics", html, after };
+    return { nav: "studio", html, after };
   }
 
   function micPage(id) {
@@ -1188,7 +1280,7 @@ ${bits.map((bt, i) => `<div><div style="font-size:.78rem;color:var(--ink-3);font
     const similar = M.filter(x => x !== m && overlap(x) >= 1).sort((a, b) => overlap(b) - overlap(a)).slice(0, 4);
     const html = `
 <div class="wrap">
-  ${crumbs([["#/", "Home"], ["#/mics", "Microphones"], [null, m.maker + " " + m.name]])}
+  ${crumbs([["#/", "Home"], ["#/studio", "Studio"], ["#/mics", "Microphones"], [null, m.maker + " " + m.name]])}
   <div class="mic-head">
     ${micPhoto(m, "mic-photo")}
     <div>
@@ -1222,7 +1314,7 @@ ${bits.map((bt, i) => `<div><div style="font-size:.78rem;color:var(--ink-3);font
   ${similar.length ? `<h2>Also used for similar jobs</h2><p>${similar.map(x => `<a class="pill" href="#/mic/${x.id}">${esc(x.maker)} ${esc(x.name)}</a>`).join(" ")}</p>` : ""}
   <p class="mic-nav"><a href="#/mic/${prev.id}">← ${esc(prev.maker)} ${esc(prev.name)}</a><a href="#/mics">All microphones</a><a href="#/mic/${next.id}">${esc(next.maker)} ${esc(next.name)} →</a></p>
 </div>`;
-    return { nav: "mics", html, after: () => wireTopic({}) };
+    return { nav: "studio", html, after: () => wireTopic({}) };
   }
 
   /* ==========================================================
