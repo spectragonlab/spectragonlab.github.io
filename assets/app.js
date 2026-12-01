@@ -1199,7 +1199,7 @@ ${codes.map(c => `<tr><td><code>${esc(c.code)}</code></td><td><input class="dash
     const ls = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { } } };
     let queue = []; try { queue = JSON.parse(ls.get("mt-track-q") || "[]").filter(e => e.u === code); } catch (e) { }
     let busy = false, cur = null, lastAct = Date.now();
-    const save = () => ls.set("mt-track-q", JSON.stringify(queue.slice(-1000)));
+    const save = () => ls.set("mt-track-q", JSON.stringify(queue.slice(-5000)));
     const push = e => { if (!on) return; e.ts = Date.now(); e.u = code; queue.push(e); save(); if (queue.length >= 25) flush(); };
     async function flush(beacon) {
       if (!on || busy || !queue.length) return;
@@ -1219,6 +1219,7 @@ ${codes.map(c => `<tr><td><code>${esc(c.code)}</code></td><td><input class="dash
       ["scroll", "mousemove", "keydown", "touchstart", "click"].forEach(ev => addEventListener(ev, () => { lastAct = Date.now(); if (cur) cur.depth = Math.max(cur.depth, depth()); }, { passive: true }));
       setInterval(() => { if (cur && document.visibilityState === "visible" && Date.now() - lastAct < 90000) cur.secs += 5; }, 5000);
       setInterval(() => flush(), 30000);
+      addEventListener("online", () => flush());
       document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") { endRead(); flush(true); } });
       addEventListener("pagehide", () => { endRead(); flush(true); });
       flush();
