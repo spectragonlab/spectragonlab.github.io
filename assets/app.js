@@ -70,7 +70,7 @@
 
   <h2>Explore</h2>
   <div class="section-grid">
-    <a class="tile" href="#/topics"><h3>Topic library</h3><p>16 topics: the studio, audio principles, creating & editing, processing & mixing.</p></a>
+    <a class="tile" href="#/topics"><h3>Topic library</h3><p>${S.topics.length} topics: the studio, audio principles, creating & editing, processing & mixing.</p></a>
     <a class="tile" href="#/history"><h3>History & genres</h3><p>Five eras of recording technology and the genres you need for C3.</p></a>
     <a class="tile" href="#/exam"><h3>Exam & coursework skills</h3><p>Command words, exam technique, the Listening Log and coursework guides.</p></a>
     <a class="tile" href="#/glossary"><h3>Glossary</h3><p>Every key word on the site, with a short definition.</p></a>
@@ -111,7 +111,7 @@
     const groups = S.groups.map(g => {
       const cards = S.topics.filter(t => t.group === g.id).map(t => `
 <a class="tcard ${t.status}" href="#/topic/${t.id}" style="--gc:${GROUP_COLOUR[g.id]}">
-  <span class="num">TOPIC ${t.num} · PLC ${esc(t.plc)}</span>
+  <span class="num">TOPIC ${t.num}${t.plc !== "—" ? ` · PLC ${esc(t.plc)}` : ""}</span>
   <strong>${esc(t.title)}</strong>
   <span class="covers">${esc(t.covers)}</span>
   <span class="meta">${statusPill(t.status)}${t.comps.map(c => `<span class="pill cmp">${c}</span>`).join("")}</span>
@@ -136,7 +136,7 @@
 ${crumbs([["#/", "Home"], ["#/topics", "Topics"], [null, `${g.id}. ${g.title}`]])}
 <div class="topic-head">
   <h1>${meta.num}. ${esc(meta.title)}</h1>
-  <div class="tags"><span class="pill">PLC ${esc(meta.plc)}</span>${meta.comps.map(c => `<span class="pill cmp">${c}</span>`).join("")}</div>
+  <div class="tags">${meta.plc !== "—" ? `<span class="pill">PLC ${esc(meta.plc)}</span>` : ""}${meta.comps.map(c => `<span class="pill cmp">${c}</span>`).join("")}</div>
 </div>`;
 
     const t = T[id];
