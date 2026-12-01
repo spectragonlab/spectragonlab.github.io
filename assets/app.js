@@ -35,7 +35,8 @@
     [/^\/exam\/([\w-]+)$/, m => examPage(m[1])],
     [/^\/glossary$/, glossary],
     [/^\/practice$/, () => practicePage(null)],
-    [/^\/practice\/((?:topic|history|genre)\/[\w-]+)$/, m => practicePage(m[1])]
+    [/^\/practice\/((?:topic|history|genre)\/[\w-]+)$/, m => practicePage(m[1])],
+    [/^\/teacher$/, teacherPage]
   ];
 
   function router() {
@@ -51,6 +52,7 @@
     document.getElementById("nav").classList.remove("open");
     window.scrollTo(0, 0);
     if (after) after();
+    TRK.page(path);
     main.focus({ preventScroll: true });
   }
 
@@ -387,6 +389,7 @@ ${crumbs([["#/", "Home"], ["#/history", "History & genres"], [null, meta.title]]
         if (answered) return; answered = true;
         const k = +b.dataset.k, ok = k === q.answer;
         if (ok) score++;
+        { const pk = location.hash.slice(2).split("?")[0]; TRK.quiz(pk, hashStr(pk + q.q), ok); }
         el.querySelectorAll(".opt").forEach(x => { x.disabled = true; if (+x.dataset.k === q.answer) x.classList.add("right"); });
         if (!ok) b.classList.add("wrong");
         el.querySelector(".fbz").innerHTML = `<div class="fb ${ok ? "right" : "wrong"}"><strong>${ok ? "Correct." : "Not quite."}</strong> ${esc(q.explain)}</div>
@@ -572,6 +575,7 @@ ${pages.length ? `<p>Revise: ${pages.map(([k, t]) => `<a href="#/${k}">${esc(t)}
         if (answered) return; answered = true;
         const ok = +b.dataset.k === q.answer;
         if (ok) score++; else missed.push(q);
+        TRK.quiz(q.page || "", q.id, ok);
         if (!q.generated) { const s2 = loadStore(); const r = s2.q[q.id] || [0, 0, 0]; if (ok) { r[0]++; r[2] = 0; } else { r[1]++; r[2] = 1; } s2.q[q.id] = r; saveStore(s2); }
         el.querySelectorAll(".opt").forEach(x => { x.disabled = true; if (+x.dataset.k === q.answer) x.classList.add("right"); });
         if (!ok) b.classList.add("wrong");
@@ -620,6 +624,7 @@ ${pages.length ? `<p>Revise: ${pages.map(([k, t]) => `<a href="#/${k}">${esc(t)}
       const mark = ok => {
         const s2 = loadStore(); const r = s2.c[c.id] || [1, 0];
         r[0] = ok ? Math.min(r[0] + 1, 5) : 1; r[1] = Date.now(); s2.c[c.id] = r; saveStore(s2); store.c[c.id] = r;
+        TRK.card(c.page || "", c.id, ok, r[0]);
         if (ok) known++; else { again++; if (deck.length < 200) deck.push(c); }
         i++; draw();
       };
@@ -1039,6 +1044,239 @@ ${bits.map((bt, i) => `<div><div style="font-size:.78rem;color:var(--ink-3);font
     sliders(el, null, (k, v) => { f = toF(v); draw(); });
     draw();
   }
+
+
+
+  /* ==========================================================
+     TEACHER DASHBOARD  (#/teacher, not linked in the menu)
+     Needs the teacher key. Names are kept only in this
+     browser: the server stores codes, never names.
+     ========================================================== */
+  function teacherPage() {
+    const C = window.MT_TRACK || {};
+    const head = `${crumbs([["#/", "Home"], [null, "Teacher dashboard"]])}<h1>Teacher dashboard</h1>`;
+    if (!C.endpoint) return { html: `<div class="wrap narrow">${head}<div class="soon-box"><p style="margin:0">Progress tracking is not switched on yet. Add the tracker address to <code>content/tracking.js</code> (see <code>tracker/DEPLOY.md</code>).</p></div></div>` };
+    const get = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+    const set = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { } };
+    let names = {}; try { names = JSON.parse(get("mt-names") || "{}"); } catch (e) { }
+    const nameOf = c => names[c] || c;
+    const html = `<div class="wrap">${head}
+  <form class="dash-key" ${get("mt-teacher") ? "hidden" : ""}><label>Teacher key <input type="password" autocomplete="off"></label> <button class="btn">Open dashboard</button> <span class="small dash-err"></span></form>
+  <div class="dash" hidden>
+    <div class="dash-tabs" role="tablist">
+      <button class="chip on" data-tab="class">Class</button><button class="chip" data-tab="student">Students</button><button class="chip" data-tab="codes">Codes &amp; names</button>
+      <span class="small dash-upd"></span> <button class="btn ghost dash-refresh">Refresh</button> <button class="btn ghost dash-out">Sign out</button>
+    </div>
+    <div class="dash-body"></div>
+  </div></div>`;
+    const after = () => {
+      const $ = q => main.querySelector(q);
+      const api = async (path, opt = {}) => {
+        const r = await fetch(C.endpoint + path, Object.assign({}, opt, { headers: Object.assign({ "Authorization": "Bearer " + get("mt-teacher") }, opt.body ? { "Content-Type": "application/json" } : {}) }));
+        if (r.status === 401) throw new Error("key");
+        return r.json();
+      };
+      // Question bank lookup: ids → text, cards per page
+      const sources = practiceSources();
+      const qText = {}, cardCount = {}, title = {};
+      sources.forEach(s => { title[s.key] = s.title; s.questions.forEach(q => qText[q.id] = q.q); cardCount[s.key] = s.cards.length; });
+      S.examPages.forEach(e => title["exam/" + e.id] = e.title);
+      const tOf = k => title[k] || k;
+      const mins = s => s >= 60 ? Math.round(s / 60) + " min" : (s ? s + " s" : "–");
+      const ago = ts => { if (!ts) return "never"; const d = (Date.now() - ts) / 864e5; return d < 1 ? "today" : d < 2 ? "yesterday" : Math.floor(d) + " days ago"; };
+      const pct = (a, b) => b ? Math.round(100 * a / b) + "%" : "–";
+      const bar = (v, max, cls = "") => `<span class="dbar ${cls}"><i style="width:${max ? Math.min(100, 100 * v / max) : 0}%"></i></span>`;
+      let data = null, codes = [], tab = "class", pick = null;
+
+      function byStudent() {
+        const st = {};
+        const S0 = c => st[c] = st[c] || { code: c, read: {}, quiz: {}, items: [], cards: {}, days: {}, last: 0 };
+        codes.forEach(c => S0(c.code));
+        data.read.forEach(r => { const x = S0(r.code); x.read[r.page] = r; x.last = Math.max(x.last, r.last); });
+        data.quiz.forEach(r => { const x = S0(r.code); const q = x.quiz[r.page] = x.quiz[r.page] || { good: 0, n: 0 }; q.good += r.good; q.n += r.n; x.items.push(r); x.last = Math.max(x.last, r.last); });
+        data.cards.forEach(r => { const x = S0(r.code); const c = x.cards[r.page] = x.cards[r.page] || { seen: 0, known: 0 }; c.seen++; if (r.box >= 4) c.known++; x.last = Math.max(x.last, r.last); });
+        data.days.forEach(r => { S0(r.code).days[r.day] = r; });
+        return Object.values(st).sort((a, b) => nameOf(a.code).localeCompare(nameOf(b.code)));
+      }
+      const dayKeys = n => { const out = []; for (let k = n - 1; k >= 0; k--) { const d = new Date(Date.now() + 8 * 36e5 - k * 864e5); out.push(d.toISOString().slice(0, 10)); } return out; };
+      const lastN = (x, n) => dayKeys(n).reduce((a, d) => { const r = x.days[d]; if (r) { a.secs += r.secs; a.qs += r.qs; a.cs += r.cs; a.days++; } return a; }, { secs: 0, qs: 0, cs: 0, days: 0 });
+      const spark = x => `<span class="spark">${dayKeys(28).map(d => { const r = x.days[d]; const v = r ? r.secs / 60 + r.qs * 0.5 + r.cs * 0.25 : 0; return `<i title="${d}: ${r ? mins(r.secs) + ", " + r.qs + " quiz, " + r.cs + " cards" : "nothing"}" style="height:${v ? Math.min(100, 12 + v * 4) : 4}%" class="${v ? "on" : ""}"></i>`; }).join("")}</span>`;
+
+      function drawClass() {
+        const list = byStudent();
+        if (!list.length) return `<p>No student codes yet. Create them in <strong>Codes &amp; names</strong>.</p>`;
+        return `<p class="small">Last 28 days of activity. Taller bars = more reading, quiz answers and flashcards that day.</p>
+<div class="dash-scroll"><table class="dtable"><thead><tr><th>Student</th><th>Last active</th><th>Last 28 days</th><th>Active days (7)</th><th>Reading (7 days)</th><th>Quiz answers (7)</th><th>Quiz score (all)</th><th>Cards (7)</th><th>Pages opened</th></tr></thead><tbody>
+${list.map(x => { const w = lastN(x, 7); const qa = Object.values(x.quiz).reduce((a, q) => [a[0] + q.good, a[1] + q.n], [0, 0]);
+  return `<tr><td><a href="#/teacher" data-stu="${esc(x.code)}">${esc(nameOf(x.code))}</a></td><td>${ago(x.last)}</td><td>${spark(x)}</td><td>${w.days}</td><td>${mins(w.secs)}</td><td>${w.qs}</td><td>${pct(qa[0], qa[1])} <span class="small">(${qa[1]})</span></td><td>${w.cs}</td><td>${Object.keys(x.read).length}</td></tr>`; }).join("")}
+</tbody></table></div>
+${drawHardest(list)}`;
+      }
+      function drawHardest(list) {
+        const agg = {};
+        list.forEach(x => x.items.forEach(r => { if (r.item.startsWith("gen:")) return; const a = agg[r.item] = agg[r.item] || { page: r.page, wrong: 0, n: 0, who: new Set() }; a.wrong += r.n - r.good; a.n += r.n; if (r.n > r.good) a.who.add(nameOf(x.code)); }));
+        const top = Object.entries(agg).filter(([, a]) => a.wrong).sort((a, b) => b[1].wrong - a[1].wrong).slice(0, 15);
+        if (!top.length) return "";
+        return `<h2>Most-missed questions (whole class)</h2><ol class="dash-miss">${top.map(([id, a]) => `<li><strong>${esc(qText[id] || "(question no longer in the bank)")}</strong><br><span class="small">${esc(tOf(a.page))} · wrong ${a.wrong} of ${a.n} · ${esc([...a.who].join(", "))}</span></li>`).join("")}</ol>`;
+      }
+      function drawStudent() {
+        const list = byStudent();
+        if (!list.length) return `<p>No students yet.</p>`;
+        const x = list.find(s => s.code === pick) || list[0]; pick = x.code;
+        const pages = new Set([...Object.keys(x.read), ...Object.keys(x.quiz), ...Object.keys(x.cards)]);
+        const order = [...S.topics.map(t => "topic/" + t.id), ...histItems().map(e => "history/" + e.id), ...S.genres.map(g => "genre/" + g.id), ...S.examPages.map(e => "exam/" + e.id)];
+        const rows = [...pages].sort((a, b) => (order.indexOf(a) + 1 || 999) - (order.indexOf(b) + 1 || 999));
+        const maxRead = Math.max(1, ...Object.values(x.read).map(r => r.secs));
+        const missed = x.items.filter(r => r.n > r.good && !r.item.startsWith("gen:")).sort((a, b) => (b.n - b.good) - (a.n - a.good)).slice(0, 12);
+        const w = lastN(x, 7), m = lastN(x, 28);
+        return `<div class="dash-pick">${list.map(s => `<button class="chip ${s.code === x.code ? "on" : ""}" data-stu="${esc(s.code)}">${esc(nameOf(s.code))}</button>`).join("")}</div>
+<h2>${esc(nameOf(x.code))} <span class="small">(${esc(x.code)})</span></h2>
+<p>Last active <strong>${ago(x.last)}</strong>. Last 7 days: ${w.days} active days, ${mins(w.secs)} reading, ${w.qs} quiz answers, ${w.cs} flashcards. Last 28 days: ${m.days} active days, ${mins(m.secs)} reading.</p>
+<p>${spark(x)}</p>
+${rows.length ? `<div class="dash-scroll"><table class="dtable"><thead><tr><th>Page</th><th>Reading time</th><th>Scrolled to</th><th>Visits</th><th>Quiz</th><th>Flashcards known</th></tr></thead><tbody>
+${rows.map(k => { const r = x.read[k], q = x.quiz[k], c = x.cards[k];
+  return `<tr><td><a href="#/${esc(k)}">${esc(tOf(k))}</a></td><td>${r ? bar(r.secs, maxRead) + " " + mins(r.secs) : "–"}</td><td>${r ? r.depth + "%" : "–"}</td><td>${r ? r.visits : "–"}</td>
+<td>${q ? bar(q.good, q.n, q.good / q.n >= .7 ? "good" : q.good / q.n >= .5 ? "mid" : "low") + " " + pct(q.good, q.n) + ` <span class="small">(${q.n})</span>` : "–"}</td>
+<td>${c ? `${c.known} of ${cardCount[k] || c.seen} <span class="small">(${c.seen} tried)</span>` : "–"}</td></tr>`; }).join("")}
+</tbody></table></div>` : "<p>No activity yet.</p>"}
+${missed.length ? `<h3>Questions ${esc(nameOf(x.code))} gets wrong</h3><ol class="dash-miss">${missed.map(r => `<li><strong>${esc(qText[r.item] || "(question no longer in the bank)")}</strong><br><span class="small">${esc(tOf(r.page))} · wrong ${r.n - r.good} of ${r.n}</span></li>`).join("")}</ol>` : ""}
+<p class="small">Reading time counts only while the page is open and the student is active (scrolling, clicking or typing in the last 90 seconds). It shows effort, not understanding: use the quiz scores for that.</p>`;
+      }
+      function drawCodes() {
+        return `<p>Give each student one code. They enter it once on each device they use. Names stay in this browser only: the server stores codes, never names.</p>
+<div class="dash-scroll"><table class="dtable"><thead><tr><th>Code</th><th>Name (only on this computer)</th><th></th></tr></thead><tbody>
+${codes.map(c => `<tr><td><code>${esc(c.code)}</code></td><td><input class="dash-name" data-code="${esc(c.code)}" value="${esc(names[c.code] || "")}" placeholder="Student name"></td><td><button class="btn ghost dash-del" data-code="${esc(c.code)}">Delete code and data</button></td></tr>`).join("") || `<tr><td colspan="3">No codes yet.</td></tr>`}
+</tbody></table></div>
+<form class="dash-new"><strong>Create codes:</strong> <label>Class <select><option>g11</option><option>g12</option></select></label> <label>How many <input type="number" min="1" max="30" value="2" style="width:4em"></label> <button class="btn">Create</button></form>
+<p class="small">Codes look like <code>g11-k7p4</code>. Deleting a code removes all of that student's data from the server.</p>`;
+      }
+      function draw() {
+        main.querySelectorAll(".dash-tabs [data-tab]").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
+        $(".dash-body").innerHTML = tab === "class" ? drawClass() : tab === "student" ? drawStudent() : drawCodes();
+        main.querySelectorAll("[data-stu]").forEach(a => a.onclick = e => { e.preventDefault(); pick = a.dataset.stu; tab = "student"; draw(); });
+        main.querySelectorAll(".dash-name").forEach(i => i.onchange = () => { const v = i.value.trim(); if (v) names[i.dataset.code] = v; else delete names[i.dataset.code]; set("mt-names", JSON.stringify(names)); });
+        main.querySelectorAll(".dash-del").forEach(b => b.onclick = async () => {
+          if (!confirm(`Delete ${nameOf(b.dataset.code)} (${b.dataset.code}) and all their progress data? This cannot be undone.`)) return;
+          await api("/api/t/codes?code=" + encodeURIComponent(b.dataset.code), { method: "DELETE" }); delete names[b.dataset.code]; set("mt-names", JSON.stringify(names)); load();
+        });
+        const f = $(".dash-new");
+        if (f) f.onsubmit = async e => {
+          e.preventDefault();
+          const cls = f.querySelector("select").value, n = Math.min(30, Math.max(1, +f.querySelector("input").value || 1));
+          const abc = "abcdefghjkmnpqrstuvwxyz23456789", rnd = () => Array.from(crypto.getRandomValues(new Uint8Array(4)), v => abc[v % abc.length]).join("");
+          await api("/api/t/codes", { method: "POST", body: JSON.stringify({ codes: Array.from({ length: n }, () => cls + "-" + rnd()) }) });
+          load();
+        };
+      }
+      async function load() {
+        $(".dash-upd").textContent = "Loading…";
+        try {
+          const [sum, cl] = await Promise.all([api("/api/t/summary"), api("/api/t/codes")]);
+          data = sum; codes = cl.codes || [];
+          $(".dash-key").hidden = true; $(".dash").hidden = false;
+          $(".dash-upd").textContent = "Updated " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+          draw();
+        } catch (e) {
+          if (e.message === "key") { try { localStorage.removeItem("mt-teacher"); } catch (x) { } $(".dash").hidden = true; $(".dash-key").hidden = false; $(".dash-err").textContent = "That key was not accepted."; }
+          else $(".dash-upd").textContent = "Could not reach the tracker. Check your connection.";
+        }
+      }
+      $(".dash-key").onsubmit = e => { e.preventDefault(); set("mt-teacher", $(".dash-key input").value.trim()); load(); };
+      main.querySelectorAll(".dash-tabs [data-tab]").forEach(b => b.onclick = () => { tab = b.dataset.tab; draw(); });
+      $(".dash-refresh").onclick = load;
+      $(".dash-out").onclick = () => { try { localStorage.removeItem("mt-teacher"); } catch (x) { } router(); };
+      if (get("mt-teacher")) { $(".dash").hidden = false; load(); }
+    };
+    return { html, after };
+  }
+
+  /* ==========================================================
+     PROGRESS TRACKING (optional)
+     Turned on when content/tracking.js sets an endpoint.
+     Each student enters a code (no names). The site records:
+       read  – active seconds and scroll depth on each page
+       q     – each quiz answer (right / wrong)
+       c     – each flashcard rating and the card's new level
+     Events are queued in this browser and sent in batches.
+     ========================================================== */
+  const TRK = (() => {
+    const C = window.MT_TRACK || {};
+    const on = !!(C.endpoint && C.key);
+    const ls = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) { } } };
+    let code = ls.get("mt-code");
+    let queue = []; try { queue = JSON.parse(ls.get("mt-track-q") || "[]"); } catch (e) { }
+    let busy = false, cur = null, lastAct = Date.now(), invalid = false;
+    const save = () => ls.set("mt-track-q", JSON.stringify(queue.slice(-1000)));
+    const push = e => { if (!on || !code) return; e.ts = Date.now(); queue.push(e); save(); if (queue.length >= 25) flush(); };
+    async function flush(beacon) {
+      if (!on || !code || busy || !queue.length) return;
+      const n = Math.min(queue.length, 200), body = JSON.stringify({ key: C.key, code, events: queue.slice(0, n) });
+      const url = C.endpoint + "/api/events";
+      if (beacon && navigator.sendBeacon) { if (navigator.sendBeacon(url, new Blob([body], { type: "text/plain" }))) { queue = queue.slice(n); save(); } return; }
+      busy = true;
+      try {
+        const r = await fetch(url, { method: "POST", headers: { "Content-Type": "text/plain" }, body, keepalive: body.length < 60000 });
+        if (r.ok) { queue = queue.slice(n); save(); }
+        else if (r.status === 403) { invalid = true; ls.set("mt-code", null); code = null; banner(); }
+      } catch (e) { /* offline: keep the queue and try later */ }
+      busy = false;
+    }
+    const depth = () => { const h = document.documentElement, max = h.scrollHeight - innerHeight; return max <= 0 ? 100 : Math.min(100, Math.round(100 * scrollY / max)); };
+    const endRead = () => { if (cur && cur.secs >= 5) { push({ t: "read", p: cur.p, s: cur.secs, d: cur.depth }); cur.secs = 0; } };
+    if (on) {
+      ["scroll", "mousemove", "keydown", "touchstart", "click"].forEach(ev => addEventListener(ev, () => { lastAct = Date.now(); if (cur) cur.depth = Math.max(cur.depth, depth()); }, { passive: true }));
+      setInterval(() => { if (cur && document.visibilityState === "visible" && Date.now() - lastAct < 90000) cur.secs += 5; }, 5000);
+      setInterval(() => flush(), 30000);
+      document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") { endRead(); flush(true); } });
+      addEventListener("pagehide", () => { endRead(); flush(true); });
+    }
+    function page(path) {
+      endRead(); cur = null;
+      const p = path.replace(/^\//, "");
+      if (on && /^(topic|history|genre|exam)\/[\w-]+$/.test(p)) { cur = { p, secs: 0, depth: 0 }; setTimeout(() => { if (cur) cur.depth = Math.max(cur.depth, depth()); }, 800); }
+      banner(p);
+    }
+    async function check(c) {
+      try {
+        const r = await fetch(C.endpoint + "/api/check", { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ key: C.key, code: c }) });
+        return (await r.json()).ok ? "ok" : "bad";
+      } catch (e) { return "offline"; }
+    }
+    // Banner asking for the student code (shown until a code is saved)
+    function banner(p) {
+      const old = document.getElementById("trk-banner"); if (old) old.remove();
+      if (!on || code || (p || location.hash.slice(2)) === "teacher") return;
+      const b = document.createElement("div"); b.id = "trk-banner"; b.className = "trk-banner";
+      b.innerHTML = `<div class="wrap"><form class="trk-form"><label for="trk-code"><strong>${invalid ? "Your student code was not recognised." : "Enter your student code"}</strong> so your teacher can see your progress.</label>
+<input id="trk-code" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="e.g. g11-k7p4" maxlength="24"><button class="btn">Save</button>
+<span class="trk-msg small"></span></form>
+<p class="small trk-what">This site then records which pages you open, how long you read them, and your quiz and flashcard answers. Only your code is stored, not your name.</p></div>`;
+      main.parentNode.insertBefore(b, main);
+      b.querySelector("form").onsubmit = async e => {
+        e.preventDefault();
+        const c = b.querySelector("input").value.trim().toLowerCase(), msg = b.querySelector(".trk-msg");
+        if (!/^[a-z0-9-]{3,24}$/.test(c)) { msg.textContent = "Check the code and try again."; return; }
+        msg.textContent = "Checking…";
+        const res = await check(c);
+        if (res === "bad") { msg.textContent = "That code is not on the list. Check it with your teacher."; return; }
+        code = c; invalid = false; ls.set("mt-code", c); b.remove(); footer(); flush();
+      };
+    }
+    function footer() {
+      const f = document.querySelector(".foot-inner") || document.querySelector(".foot"); if (!f || !on) return;
+      let s = document.getElementById("trk-foot");
+      if (!s) { s = document.createElement("p"); s.id = "trk-foot"; s.className = "small"; f.appendChild(s); }
+      s.innerHTML = code ? `Student code: <strong>${esc(code)}</strong> · <a href="#" id="trk-change">Change</a>` : "";
+      const a = document.getElementById("trk-change");
+      if (a) a.onclick = e => { e.preventDefault(); flush(); ls.set("mt-code", null); code = null; footer(); banner(); };
+    }
+    if (on) footer();
+    return {
+      on, page, flush,
+      quiz: (p, id, ok) => push({ t: "q", p, i: id, ok: ok ? 1 : 0 }),
+      card: (p, id, ok, b) => push({ t: "c", p, i: id, ok: ok ? 1 : 0, b })
+    };
+  })();
 
   /* ---------------- START ---------------- */
   document.querySelector(".menu-btn").addEventListener("click", e => {

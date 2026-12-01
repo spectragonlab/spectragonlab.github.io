@@ -408,3 +408,29 @@ a.pill:hover { background: var(--accent-soft); color: var(--ink); }
 @media (max-width: 600px) { .pr-modes { grid-template-columns: 1fr; } .pr-boxes { grid-template-columns: repeat(3, 1fr); } }
 
 [hidden] { display: none !important; }
+
+/* ---------- Progress tracking: student code banner ---------- */
+.trk-banner { background: var(--accent-soft); border-bottom: 1px solid var(--line); padding: 12px 0; }
+.trk-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.trk-form label { flex: 1 1 260px; }
+.trk-form input { font: inherit; padding: 6px 10px; border: 1px solid var(--line-2); border-radius: 6px; width: 11em; }
+.trk-what { margin: 6px 0 0; color: var(--ink-3); }
+
+/* ---------- Teacher dashboard ---------- */
+.dash-key { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 16px 0; }
+.dash-key input, .dash-name, .dash-new select, .dash-new input { font: inherit; padding: 5px 8px; border: 1px solid var(--line-2); border-radius: 6px; }
+.dash-tabs { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 16px 0; }
+.dash-upd { margin-left: auto; color: var(--ink-3); }
+.dash-scroll { overflow-x: auto; }
+.dtable { border-collapse: collapse; width: 100%; font-size: .92rem; }
+.dtable th, .dtable td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; white-space: nowrap; }
+.dtable th { font-size: .8rem; color: var(--ink-3); font-weight: 600; }
+.dbar { display: inline-block; width: 70px; height: 8px; background: var(--line); border-radius: 4px; vertical-align: middle; overflow: hidden; }
+.dbar i { display: block; height: 100%; background: var(--ink-3); }
+.dbar.good i { background: #3e9e63; } .dbar.mid i { background: #d1a23a; } .dbar.low i { background: var(--accent); }
+.spark { display: inline-flex; align-items: flex-end; gap: 2px; height: 26px; vertical-align: middle; }
+.spark i { width: 5px; background: var(--line); border-radius: 1px; }
+.spark i.on { background: var(--accent); }
+.dash-pick { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.dash-miss li { margin-bottom: 8px; }
+.dash-new { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 14px; }
